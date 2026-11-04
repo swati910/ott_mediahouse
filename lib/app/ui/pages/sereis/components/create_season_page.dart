@@ -18,6 +18,7 @@ import '../../../../core/network/api_helper.dart';
 import '../../../../core/utils/image_validation_service.dart';
 import '../../../../provider/series_provider.dart';
 import '../../../../provider/themeProvider.dart';
+import '../../../../core/utils/upload_file_name.dart';
 
 class AddSeasonDialog extends StatefulWidget {
   final int seriesId;
@@ -113,14 +114,14 @@ class _AddSeasonDialogState extends State<AddSeasonDialog> {
             http.MultipartFile.fromBytes(
               'file',
               bytes,
-              filename: webFile!.name,
+              filename: uniqueUploadFileName(webFile!.name),
             ),
           );
 
         final response = await request.send();
         final body = await response.stream.bytesToString();
         final res = ContentImageUploadResponse.fromJson(jsonDecode(body));
-        uploadedImageUrl = res.data?.fileUrl;
+        uploadedImageUrl = _validatedUploadUrl(response.statusCode, res);
       } else if (!kIsWeb && imageFile != null) {
         final total = await imageFile!.length();
         int sent = 0;
@@ -143,20 +144,31 @@ class _AddSeasonDialogState extends State<AddSeasonDialog> {
               'file',
               stream,
               total,
-              filename: imageFile!.path.split('/').last,
+              filename: uniqueUploadFileName(imageFile!.path.split('/').last),
             ),
           );
 
         final response = await request.send();
         final body = await response.stream.bytesToString();
         final parsed = ContentImageUploadResponse.fromJson(jsonDecode(body));
-        uploadedImageUrl = parsed.data?.fileUrl;
+        uploadedImageUrl = _validatedUploadUrl(response.statusCode, parsed);
       }
     } catch (_) {
       showGlobalSnack("Image upload failed");
     }
 
     setState(() => uploadProgress = 1);
+  }
+
+  /// Returns the uploaded image URL, or throws so the caller keeps the
+  /// previous thumbnail (a failed replace must not clear it).
+  static String _validatedUploadUrl(
+      int statusCode, ContentImageUploadResponse res) {
+    final url = res.data?.fileUrl?.trim();
+    if (statusCode < 200 || statusCode >= 300 || url == null || url.isEmpty) {
+      throw Exception('Image upload failed ($statusCode)');
+    }
+    return url;
   }
 
   Future<void> pickImage(StateSetter setState) async {

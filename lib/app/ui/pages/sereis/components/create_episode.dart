@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io' as io;
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -13,8 +13,13 @@ import 'package:universal_html/html.dart' as html;
 import '../../../../../data/models/response/content_image_upload_response.dart';
 import '../../../../core/constant/api_constant.dart';
 import '../../../../core/navigation/app_navigator.dart';
+import '../../../../core/upload/s3_multipart_upload_service.dart';
 import '../../../../core/utils/image_validation_service.dart';
+import '../../../widget/multipart_upload_progress_widget.dart';
+import '../../../../widget/show_toast.dart';
+import '../../uploadContent_page/component/upload_media_helpers.dart';
 import '../../DisplayTrailer.dart';
+import '../../../../core/utils/upload_file_name.dart';
 
 class AddEpisodeDialog extends StatefulWidget {
   final int seriesId;
@@ -51,6 +56,7 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
   bool followSeasonPrice = true;
 
   String? uploadedImageUrl;
+  String? inlineValidationError;
 
   /// THUMBNAIL
   io.File? imageFile;
@@ -80,12 +86,51 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
   }
 
   // ===============================================================
-  // GLOBAL SNACK
+  // GLOBAL SNACK & VALIDATION HELPERS
   // ===============================================================
 
+  void log(String message) {
+    // ignore: avoid_print
+    print(message);
+    debugPrint(message);
+    developer.log(message, name: 'AddEpisode');
+  }
+
+  void debuglog(String message) {
+    // ignore: avoid_print
+    print(message);
+    debugPrint(message);
+    developer.log(message, name: 'AddEpisode');
+  }
+
   void showGlobalSnack(String message) {
-    globalMessengerKey.currentState
-        ?.showSnackBar(SnackBar(content: Text(message)));
+    log('[AddEpisode] Snack: $message');
+    if (!mounted) return;
+    try {
+      final messenger = ScaffoldMessenger.maybeOf(context) ??
+          globalMessengerKey.currentState;
+      if (messenger != null && messenger.mounted) {
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(message),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        return;
+      }
+    } catch (e) {
+      log('[AddEpisode] Note: ScaffoldMessenger showSnackBar bypassed ($e)');
+    }
+    safeShowGlobalSnackBar(message);
+  }
+
+  void _setValidationError(String msg) {
+    if (!mounted) return;
+    setState(() => inlineValidationError = msg);
+    showGlobalSnack(msg);
   }
 
   String _responseMessage(String body, String fallback) {
@@ -93,9 +138,22 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
     try {
       final decoded = jsonDecode(body);
       if (decoded is Map<String, dynamic>) {
-        for (final key in const ['message', 'error', 'details']) {
+        for (final key in const [
+          'message',
+          'error',
+          'details',
+          'errorMessage',
+          'statusMessage',
+        ]) {
           final value = decoded[key]?.toString().trim();
           if (value != null && value.isNotEmpty) return value;
+        }
+        if (decoded.containsKey('data') && decoded['data'] is Map) {
+          final dataMap = decoded['data'] as Map;
+          for (final key in const ['message', 'error', 'details']) {
+            final value = dataMap[key]?.toString().trim();
+            if (value != null && value.isNotEmpty) return value;
+          }
         }
       }
     } catch (_) {}
@@ -163,7 +221,7 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
         http.MultipartFile.fromBytes(
           'file',
           bytes,
-          filename: 'thumb.jpg',
+          filename: uniqueUploadFileName('thumb.jpg'),
         ),
       );
 
@@ -175,16 +233,25 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
       final decoded = jsonDecode(responseBody);
       final res = ContentImageUploadResponse.fromJson(decoded);
 
-      uploadedImageUrl = res.data?.fileUrl;
-
-      if (uploadedImageUrl == null || uploadedImageUrl!.isEmpty) {
+      final newUrl = res.data?.fileUrl?.trim();
+      // Keep the previous thumbnail unless a valid new URL came back.
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          newUrl == null ||
+          newUrl.isEmpty) {
         throw Exception("Thumbnail URL missing");
       }
+      uploadedImageUrl = newUrl;
 
       setState(() => uploadProgress = 1);
+      if (mounted) {
+        this.setState(() {
+          inlineValidationError = null;
+        });
+      }
     } catch (e) {
       uploadProgress = 0;
-      showGlobalSnack("Thumbnail upload failed");
+      _setValidationError("Thumbnail upload failed: $e");
       debugPrint("Thumbnail upload error => $e");
     }
   }
@@ -249,138 +316,175 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
 
     return Dialog(
       backgroundColor: Colors.transparent,
-      child: Container(
-        width: 520,
-        constraints: const BoxConstraints(maxWidth: 520),
-        decoration: BoxDecoration(
-          color: theme.cardColor,
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Form(
-            key: _formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          "Add Episode - ${widget.seriesLanguage}",
-                          style: TextStyle(
-                            color: theme.primaryColor,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: Material(
+        color: theme.cardColor,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: Container(
+          width: 520,
+          constraints: const BoxConstraints(maxWidth: 520),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.25),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Form(
+              key: _formKey,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            "Add Episode - ${widget.seriesLanguage}",
+                            style: TextStyle(
+                              color: theme.primaryColor,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: Icon(Icons.close, color: theme.canvasColor),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  _section(theme, "Basic Details", [
-                    _field(titleCtrl, "Title"),
-                    _field(descCtrl, "Description", maxLines: 3),
-                    _field(
-                      episodeNoCtrl,
-                      "Episode Number",
-                      keyboard: TextInputType.number,
-                    ),
-                    _releaseDateField(theme),
-                  ]),
-                  const SizedBox(height: 10),
-                  _section(theme, "Pricing", [
-                    _priceSection(theme),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        "Free Preview",
-                        style: TextStyle(color: theme.canvasColor),
-                      ),
-                      value: isFreePreview,
-                      onChanged: (value) =>
-                          setState(() => isFreePreview = value),
-                    ),
-                  ]),
-                  const SizedBox(height: 10),
-                  _section(theme, "Media Files", [
-                    _videoUploadCard(provider, theme),
-                    _field(
-                      runtimeCtrl,
-                      "Runtime",
-                      keyboard: TextInputType.number,
-                    ),
-                    _thumbnailUploadCard(theme),
-                    _episodeFileRow(
-                      theme: theme,
-                      title: "Audio File",
-                      uploaded: provider.episodeAudioUrlController.text
-                          .trim()
-                          .isNotEmpty,
-                      uploading: provider.isEpisodeAudioUploading,
-                      progress: provider.episodeAudioUploadProgress,
-                      fileName: provider.episodeAudioFileName,
-                      icon: Icons.audiotrack_outlined,
-                      onTap: () => _uploadEpisodeAudio(provider),
-                      onRemove: provider.clearEpisodeAudioDraft,
-                    ),
-                    _episodeFileRow(
-                      theme: theme,
-                      title: "Subtitle File",
-                      uploaded: provider.episodeSubtitleUrlController.text
-                          .trim()
-                          .isNotEmpty,
-                      uploading: provider.isEpisodeSubtitleUploading,
-                      progress: provider.episodeSubtitleUploadProgress,
-                      fileName: provider.episodeSubtitleFileName,
-                      icon: Icons.subtitles_outlined,
-                      onTap: () => _uploadEpisodeSubtitle(provider),
-                      onRemove: provider.clearEpisodeSubtitleDraft,
-                    ),
-                  ]),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
+                        IconButton(
                           onPressed: () => Navigator.pop(context),
-                          child: const Text("Cancel"),
+                          icon: Icon(Icons.close, color: theme.canvasColor),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    _section(theme, "Basic Details", [
+                      _field(titleCtrl, "Title"),
+                      _field(descCtrl, "Description", maxLines: 3),
+                      _field(
+                        episodeNoCtrl,
+                        "Episode Number",
+                        keyboard: TextInputType.number,
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: ElevatedButton(
-                          onPressed: isLoading ? null : () => _submit(provider),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: theme.primaryColor,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: isLoading
-                              ? const SizedBox(
-                                  height: 18,
-                                  width: 18,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Text("Add"),
+                      _releaseDateField(theme),
+                    ]),
+                    const SizedBox(height: 10),
+                    _section(theme, "Pricing", [
+                      _priceSection(theme),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          "Free Preview",
+                          style: TextStyle(color: theme.canvasColor),
+                        ),
+                        value: isFreePreview,
+                        onChanged: (value) =>
+                            setState(() => isFreePreview = value),
+                      ),
+                    ]),
+                    const SizedBox(height: 10),
+                    _section(theme, "Media Files", [
+                      _videoUploadCard(provider, theme),
+                      _field(
+                        runtimeCtrl,
+                        "Runtime",
+                        keyboard: TextInputType.number,
+                      ),
+                      _thumbnailUploadCard(theme),
+                      _episodeFileRow(
+                        theme: theme,
+                        title: "Audio File",
+                        uploaded: provider.episodeAudioUrlController.text
+                            .trim()
+                            .isNotEmpty,
+                        uploading: provider.isEpisodeAudioUploading,
+                        progress: provider.episodeAudioUploadProgress,
+                        fileName: provider.episodeAudioFileName,
+                        icon: Icons.audiotrack_outlined,
+                        onTap: () => _uploadEpisodeAudio(provider),
+                        onRemove: provider.clearEpisodeAudioDraft,
+                      ),
+                      _episodeFileRow(
+                        theme: theme,
+                        title: "Subtitle File",
+                        uploaded: provider.episodeSubtitleUrlController.text
+                            .trim()
+                            .isNotEmpty,
+                        uploading: provider.isEpisodeSubtitleUploading,
+                        progress: provider.episodeSubtitleUploadProgress,
+                        fileName: provider.episodeSubtitleFileName,
+                        icon: Icons.subtitles_outlined,
+                        onTap: () => _uploadEpisodeSubtitle(provider),
+                        onRemove: provider.clearEpisodeSubtitleDraft,
+                      ),
+                    ]),
+                    if (inlineValidationError != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: Colors.red.withValues(alpha: 0.4)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.error_outline,
+                                color: Colors.red, size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                inlineValidationError!,
+                                style: const TextStyle(
+                                  color: Colors.red,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
-                  ),
-                ],
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text("Cancel"),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: (isLoading || provider.isSubmitting)
+                                ? null
+                                : () => _submit(provider),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: theme.primaryColor,
+                              foregroundColor: Colors.white,
+                            ),
+                            child: (isLoading || provider.isSubmitting)
+                                ? const SizedBox(
+                                    height: 18,
+                                    width: 18,
+                                    child:
+                                        CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Text("Add"),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -541,36 +645,96 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
   // ===============================================================
 
   Future<void> _submit(SeriesProvider provider) async {
-    if (!_formKey.currentState!.validate()) return;
+    const tapLog = '[AddEpisode] "Add" button tapped in AddEpisodeDialog';
+    log(tapLog);
+    debuglog(tapLog);
+    developer.log(tapLog, name: 'AddEpisode');
 
-    if (uploadedImageUrl == null || uploadedImageUrl!.isEmpty) {
-      showGlobalSnack("Please upload thumbnail");
+    if (isLoading || provider.isSubmitting) {
+      const duplicateMsg =
+          '[AddEpisode] Submit blocked: Submission already in progress.';
+      log(duplicateMsg);
+      debuglog(duplicateMsg);
+      developer.log(duplicateMsg, name: 'AddEpisode');
       return;
     }
 
-    if (provider.movieUrlController.text.isEmpty) {
-      showGlobalSnack("Please upload episode video");
+    if (widget.seasonId <= 0) {
+      final invalidSeasonMsg =
+          '[AddEpisode] Submit blocked: Invalid Season ID: ${widget.seasonId}';
+      log(invalidSeasonMsg);
+      debugPrint(invalidSeasonMsg);
+      developer.log(invalidSeasonMsg, name: 'AddEpisode');
+      _setValidationError("Invalid Season ID: ${widget.seasonId}");
+      return;
+    }
+
+    if (!_formKey.currentState!.validate()) {
+      const formInvalidMsg =
+          '[AddEpisode] Submit blocked: Form validation failed (required text fields empty).';
+      log(formInvalidMsg);
+      debugPrint(formInvalidMsg);
+      developer.log(formInvalidMsg, name: 'AddEpisode');
+      _setValidationError("Please fill in all required fields.");
+      return;
+    }
+
+    if (uploadedImageUrl == null || uploadedImageUrl!.isEmpty) {
+      const thumbMsg = '[AddEpisode] Submit blocked: Thumbnail not uploaded.';
+      log(thumbMsg);
+      debugPrint(thumbMsg);
+      developer.log(thumbMsg, name: 'AddEpisode');
+      _setValidationError("Please upload thumbnail");
+      return;
+    }
+
+    if (provider.movieUrlController.text.trim().isEmpty &&
+        provider.episodeSelectedFile == null) {
+      const videoMsg =
+          '[AddEpisode] Submit blocked: No episode video uploaded or selected.';
+      log(videoMsg);
+      debugPrint(videoMsg);
+      developer.log(videoMsg, name: 'AddEpisode');
+      _setValidationError("Please upload episode video");
       return;
     }
     final episodeNumber = int.tryParse(episodeNoCtrl.text.trim());
     if (episodeNumber == null) {
-      showGlobalSnack("Please enter a valid episode number");
+      final epNumMsg =
+          '[AddEpisode] Submit blocked: Invalid episode number (${episodeNoCtrl.text}).';
+      log(epNumMsg);
+      debugPrint(epNumMsg);
+      developer.log(epNumMsg, name: 'AddEpisode');
+      _setValidationError("Please enter a valid episode number");
       return;
     }
     final episodeAmount = followSeasonPrice
         ? widget.seasonPrice
         : num.tryParse(manualPriceCtrl.text.trim());
     if (episodeAmount == null || episodeAmount < 0) {
-      showGlobalSnack("Please enter a valid episode price");
+      final priceMsg =
+          '[AddEpisode] Submit blocked: Invalid episode price (${manualPriceCtrl.text}).';
+      log(priceMsg);
+      debugPrint(priceMsg);
+      developer.log(priceMsg, name: 'AddEpisode');
+      _setValidationError("Please enter a valid episode price");
       return;
     }
     final runtime = int.tryParse(runtimeCtrl.text.trim());
     if (runtime == null || runtime < 0) {
-      showGlobalSnack("Please enter a valid runtime");
+      final runtimeMsg =
+          '[AddEpisode] Submit blocked: Invalid runtime (${runtimeCtrl.text}).';
+      log(runtimeMsg);
+      debugPrint(runtimeMsg);
+      developer.log(runtimeMsg, name: 'AddEpisode');
+      _setValidationError("Please enter a valid runtime");
       return;
     }
 
-    setState(() => isLoading = true);
+    setState(() {
+      isLoading = true;
+      inlineValidationError = null;
+    });
 
     final body = {
       "amount": episodeAmount,
@@ -579,13 +743,19 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
       "episodeNumber": episodeNumber,
       "free": isFreePreview,
       "partName": titleCtrl.text.trim(),
-      "posterUrl": uploadedImageUrl,
+      "posterUrl": uploadedImageUrl ?? "",
       "releaseDate": _releaseDateIso(),
       "runtime": runtime,
       "subtitleFileUrl": provider.episodeSubtitleUrlController.text.trim(),
       "title": titleCtrl.text.trim(),
       "videoUrl": provider.movieUrlController.text.trim(),
     };
+
+    const callingApiMsg =
+        '[AddEpisode] Validation passed. Calling createEpisodeApiResponse...';
+    log(callingApiMsg);
+    debugPrint(callingApiMsg);
+    developer.log(callingApiMsg, name: 'AddEpisode');
 
     final response = await provider.createEpisodeApiResponse(
       body,
@@ -616,7 +786,9 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
         success: false,
         message: _responseMessage(
           response?.body ?? '',
-          "Failed to save episode.",
+          response == null
+              ? "Network or connection error. Please try again."
+              : "Failed to save episode (Status ${response.statusCode}).",
         ),
       );
     }
@@ -627,29 +799,272 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
   // ===============================================================
 
   Widget _videoUploadCard(SeriesProvider provider, ThemeData theme) {
-    final isUploaded = provider.movieUrlController.text.isNotEmpty &&
-        !provider.isMovieUploading;
+    const taskId = 'new_episode';
+    final progressInfo = provider.getEpisodeProgressInfo(taskId);
+    final isUploading =
+        provider.isEpisodeUploading(taskId) || provider.isMovieUploading;
+    final isUploaded =
+        provider.movieUrlController.text.trim().isNotEmpty && !isUploading;
+    final videoUrl = provider.movieUrlController.text.trim();
 
-    return _uploadCard(
-      title: "Episode File",
-      theme: theme,
-      uploading: provider.isMovieUploading,
-      progress: provider.movieUploadProgress,
-      uploadedFileName: isUploaded ? "Video Uploaded" : null,
-      onPreview: () => _previewVideo(provider.movieUrlController.text),
-      onRemove: () => provider.movieUrlController.clear(),
-      onReplace: () => _uploadEpisodeVideo(provider),
-      onTap: () => _uploadEpisodeVideo(provider),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: isUploaded
+                ? Colors.green.withValues(alpha: 0.1)
+                : isUploading
+                    ? theme.primaryColor.withValues(alpha: 0.12)
+                    : theme.scaffoldBackgroundColor.withValues(alpha: 0.3),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isUploaded
+                  ? Colors.green.withValues(alpha: 0.4)
+                  : isUploading
+                      ? theme.primaryColor.withValues(alpha: 0.5)
+                      : theme.dividerColor.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    "Episode Video",
+                    style: TextStyle(
+                      color: theme.canvasColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  if (isUploaded)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.green.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.green, width: 1),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check_circle,
+                              color: Colors.green, size: 12),
+                          SizedBox(width: 4),
+                          Text(
+                            "Uploaded",
+                            style: TextStyle(
+                              color: Colors.green,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (isUploaded) ...[
+                Row(
+                  children: [
+                    const Icon(Icons.movie_outlined,
+                        color: Colors.green, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        provider.movieFileName ?? "Episode video ready",
+                        style: const TextStyle(
+                          color: Colors.green,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                      onPressed: () => UploadMediaHelpers.showVideoPreview(
+                        context,
+                        videoUrl,
+                        "Episode Video",
+                        theme,
+                      ),
+                      icon: const Icon(Icons.play_arrow, size: 15),
+                      label: const Text("View", style: TextStyle(fontSize: 12)),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: theme.primaryColor,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                      onPressed: () => _uploadEpisodeVideo(provider),
+                      icon: const Icon(Icons.swap_horiz, size: 15),
+                      label:
+                          const Text("Replace", style: TextStyle(fontSize: 12)),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: const BorderSide(color: Colors.red),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                      ),
+                      onPressed: () async {
+                        final confirmed =
+                            await UploadMediaHelpers.confirmDeleteMedia(
+                          context,
+                          "Episode Video",
+                        );
+                        if (!confirmed) return;
+                        await provider.abortEpisodeMultipartUpload(
+                          taskId,
+                          context: context,
+                          clearDraft: true,
+                        );
+                        provider.movieUrlController.clear();
+                        provider.movieFileName = null;
+                        provider.episodeVideoRuntime = 0;
+                        if (mounted) {
+                          setState(() => runtimeCtrl.text = '0');
+                        }
+                      },
+                      icon: const Icon(Icons.delete_outline, size: 15),
+                      label:
+                          const Text("Delete", style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ] else if (isUploading) ...[
+                Row(
+                  children: [
+                    SizedBox(
+                      height: 16,
+                      width: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor:
+                            AlwaysStoppedAnimation<Color>(theme.primaryColor),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        "Uploading episode video... ${(provider.getEpisodeUploadProgress(taskId) * 100).toInt()}%",
+                        style: TextStyle(
+                          color: theme.primaryColor,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                InkWell(
+                  onTap: () => _uploadEpisodeVideo(provider),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    height: 44,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: theme.primaryColor),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.upload_file,
+                            color: theme.primaryColor, size: 18),
+                        const SizedBox(width: 8),
+                        Text(
+                          "Upload Episode Video",
+                          style: TextStyle(
+                            color: theme.primaryColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (progressInfo != null &&
+            progressInfo.state != MultipartUploadState.idle) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: MultipartUploadProgressWidget(
+              info: progressInfo,
+              onPause: () => provider.pauseEpisodeMultipartUpload(taskId),
+              onResume: () => provider.resumeEpisodeMultipartUpload(taskId),
+              onRetry: () => provider.retryEpisodeMultipartUpload(taskId),
+              onAbort: () => provider.abortEpisodeMultipartUpload(
+                taskId,
+                context: context,
+                clearDraft: true,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
   Future<void> _uploadEpisodeVideo(SeriesProvider provider) async {
-    await provider.uploadVideo(false);
-    if (!mounted) return;
-    final runtime = provider.episodeVideoRuntime;
-    if (runtime > 0) {
-      setState(() => runtimeCtrl.text = runtime.toString());
+    const taskId = 'new_episode';
+    // Uploads must be registered against a real record, never a shared
+    // placeholder ID.
+    final contentId = (widget.seasonId > 0)
+        ? widget.seasonId.toString()
+        : ((widget.seriesId > 0) ? widget.seriesId.toString() : null);
+    if (contentId == null) {
+      CustomToast.show(
+        context,
+        'Please save the season before uploading the episode video.',
+        isSuccess: false,
+      );
+      return;
     }
+    await provider.pickAndUploadEpisodeVideo(
+      context,
+      taskId: taskId,
+      contentId: contentId,
+      onCompleted: (finalUrl, duration) {
+        if (!mounted) return;
+        if (duration > 0) {
+          setState(() => runtimeCtrl.text = duration.toString());
+        }
+      },
+    );
   }
 
   Widget _priceSection(ThemeData theme) {

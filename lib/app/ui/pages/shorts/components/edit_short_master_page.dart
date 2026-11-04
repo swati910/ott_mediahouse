@@ -15,6 +15,7 @@ import '../../../../core/utils/image_validation_service.dart';
 import '../../../../core/utils/sharepreferences.dart';
 import '../../../../provider/shorts_provider.dart';
 import '../../../../widget/show_toast.dart';
+import '../../../../core/utils/upload_file_name.dart';
 
 class EditShortMasterDialog extends StatefulWidget {
   final int shortId;
@@ -277,9 +278,14 @@ class _EditShortMasterDialogState extends State<EditShortMasterDialog> {
                     fit: BoxFit.cover,
                   ),
                 ),
+                if (_isThumbnailUploading) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(value: uploadProgress.clamp(0.0, 1.0)),
+                ],
                 const SizedBox(height: 12),
                 _actionRow(
                   onReplace: () async {
+                    if (_isThumbnailUploading) return;
                     await pickImage(setState);
                   },
                   onRemove: () {
@@ -486,6 +492,7 @@ class _EditShortMasterDialogState extends State<EditShortMasterDialog> {
   io.File? imageFile;
   html.File? webFile;
   double uploadProgress = 0;
+  bool _isThumbnailUploading = false;
 
   Future<void> uploadImage(StateSetter setState) async {
     debugPrint(" uploade image url : ${ApiConstant.uploadContentImg}");
@@ -509,7 +516,7 @@ class _EditShortMasterDialogState extends State<EditShortMasterDialog> {
           http.MultipartFile.fromBytes(
             'file',
             bytes,
-            filename: webFile!.name,
+            filename: uniqueUploadFileName(webFile!.name),
           ),
         );
       } else if (!kIsWeb && imageFile != null) {
@@ -520,37 +527,70 @@ class _EditShortMasterDialogState extends State<EditShortMasterDialog> {
           http.MultipartFile.fromBytes(
             'file',
             bytes,
-            filename: imageFile!.path.split('/').last,
+            filename: uniqueUploadFileName(imageFile!.path.split('/').last),
           ),
         );
       } else {
         return;
       }
 
-      setState(() => uploadProgress = 0.3);
+      setState(() {
+        _isThumbnailUploading = true;
+        uploadProgress = 0.3;
+      });
 
       final response = await request.send();
       final responseBody = await response.stream.bytesToString();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception("Upload failed (${response.statusCode})");
+      }
 
       final decoded = jsonDecode(responseBody);
       final res = ContentImageUploadResponse.fromJson(decoded);
+      final newUrl = res.data?.fileUrl?.trim();
 
-      uploadedImageUrl = res.data?.fileUrl;
-
-      if (uploadedImageUrl == null || uploadedImageUrl!.isEmpty) {
+      // Only replace the shown/saved thumbnail once a valid URL is returned;
+      // on any failure the previous thumbnail stays.
+      if (newUrl == null || newUrl.isEmpty) {
         throw Exception("Thumbnail URL not received");
       }
+      final previousUrl = uploadedImageUrl;
+      uploadedImageUrl = newUrl;
+      // Never show a cached copy of the replaced image.
+      if (previousUrl != null && previousUrl.isNotEmpty) {
+        NetworkImage(previousUrl).evict();
+      }
+      NetworkImage(newUrl).evict();
 
       debugPrint("✅ Thumbnail uploaded: $uploadedImageUrl");
 
       setState(() => uploadProgress = 1);
+      if (mounted) {
+        CustomToast.show(
+          context,
+          "Thumbnail uploaded. Click Save to apply it.",
+          isSuccess: true,
+        );
+      }
     } catch (e) {
       uploadProgress = 0;
       debugPrint("❌ Upload error: $e");
+      if (mounted) {
+        CustomToast.show(
+          context,
+          "Unable to upload the thumbnail. The previous thumbnail was kept.",
+          isSuccess: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isThumbnailUploading = false);
+      }
     }
   }
 
   Future<void> pickImage(StateSetter setState) async {
+    if (_isThumbnailUploading) return;
     if (kIsWeb) {
       final input = html.FileUploadInputElement()..accept = 'image/*';
       input.click();

@@ -34,10 +34,12 @@ import '../../domain/entities/mediaHouse.dart';
 import '../../domain/entities/user.dart';
 import '../core/auth/auth_service.dart';
 import '../core/constant/api_constant.dart';
+import '../core/content/content_type.dart';
 import '../core/constant/image_validation_constants.dart';
 import '../core/network/api_helper.dart';
 import '../core/utils/image_validation_service.dart';
 import '../core/utils/sharepreferences.dart';
+import '../core/utils/upload_file_name.dart';
 import '../widget/show_toast.dart';
 import '../core/utils/user_message.dart';
 import '../core/utils/currency_formatter.dart';
@@ -162,73 +164,282 @@ class VideoProvider extends ChangeNotifier {
   S3MultipartUploadTask? get activeTrailerUploadTask => trailerUploadTask;
   MultipartProgressInfo? get activeTrailerProgressInfo => trailerUploadProgressInfo;
 
-  Future<void> startPrimaryMultipartUpload({
+  /// Incremented whenever the form is reset ([disposeData]). Multipart upload
+  /// callbacks capture the generation they were started in and drop their
+  /// results if the form has since been reset, so an upload abandoned on one
+  /// form can never write its URL into the next Add/Edit form.
+  int _formGeneration = 0;
+
+  /// Resolves the final URL for a completed multipart [task]. Always reads
+  /// from the task instance that produced the callback, never from the
+  /// mutable provider field (which may already point at a newer upload).
+  String _resolveMultipartFinalUrl(
+    S3MultipartUploadTask task,
+    MultipartProgressInfo info,
+  ) {
+    // Only the playback URL from this task's completion response; the raw S3
+    // input key is not playable and must never be shown as the preview.
+    if (task.videoUrl.isNotEmpty) return task.videoUrl;
+    return info.videoUrl;
+  }
+
+  /// Writes a completed multipart upload URL to the per-language variant
+  /// field (the source of truth for the Add/Edit payloads) and to the
+  /// matching shared controller.
+  void _applyMultipartVideoUrl({
+    required String field,
+    required String url,
+    required TextEditingController sharedController,
+    required bool isCurrentTask,
+    String? language,
+    String? variantField,
+  }) {
+    if (url.isEmpty) return;
+    if (language != null && variantField != null) {
+      for (final lang in _languagesSharingField(language, variantField)) {
+        movieVariantController(lang, variantField).text = url;
+      }
+    } else {
+      for (final langMap in _movieVariantControllers.values) {
+        langMap[field]?.text = url;
+      }
+    }
+    // Only the most recent upload for this field owns the shared controller.
+    if (isCurrentTask) {
+      sharedController.text = url;
+    }
+    debugPrint(
+        '[MediaUrlMapping] multipart $field -> ${language ?? 'all languages'} '
+        '(current=$isCurrentTask) key=${Uri.tryParse(url)?.path ?? ''}');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Per-language (variant) multipart upload state.
+  //
+  // Every upload started from a language tile is tracked under its own key
+  // (`language::field`) so that, e.g., a Hindi trailer and an English trailer
+  // upload in parallel with independent progress, errors and resulting URLs.
+  // The S3 task itself is additionally namespaced by the content ID it was
+  // registered against (see the task IDs built in [pickMovieVariantFile]).
+  // The legacy single-slot fields above (`trailerUploadTask` etc.) still point
+  // at the most recently started upload of each kind for older callers.
+  // ---------------------------------------------------------------------------
+  final Map<String, S3MultipartUploadTask> _variantUploadTasks = {};
+  final Map<String, MultipartProgressInfo> _variantUploadProgressInfo = {};
+  final Map<String, html.File> _variantSelectedFiles = {};
+  final Map<String, String> _variantUploadErrors = {};
+
+  MultipartProgressInfo? variantUploadProgressInfo(
+          String language, String field) =>
+      _variantUploadProgressInfo[_movieVariantKey(language, field)];
+
+  final Map<String, int> _variantSentBytes = {};
+  final Map<String, int> _variantTotalBytes = {};
+  final Map<String, Uint8List> _variantLocalPreview = {};
+
+  /// Bytes sent so far / total for the tile's current upload (multipart on
+  /// web, streamed request elsewhere); 0 when unknown.
+  int variantUploadedBytes(String language, String field) {
+    final info = variantUploadProgressInfo(language, field);
+    if (info != null) return info.uploadedBytes;
+    return _variantSentBytes[_movieVariantKey(language, field)] ?? 0;
+  }
+
+  int variantTotalBytes(String language, String field) {
+    final info = variantUploadProgressInfo(language, field);
+    if (info != null) return info.totalBytes;
+    return _variantTotalBytes[_movieVariantKey(language, field)] ?? 0;
+  }
+
+  /// The newly selected image for a poster tile while it is uploading.
+  Uint8List? variantLocalPreview(String language, String field) =>
+      _variantLocalPreview[_movieVariantKey(language, field)];
+
+  String? variantUploadError(String language, String field) =>
+      _variantUploadErrors[_movieVariantKey(language, field)];
+
+  S3MultipartUploadTask? variantUploadTask(String language, String field) =>
+      _variantUploadTasks[_movieVariantKey(language, field)];
+
+  static bool _isActiveUploadState(MultipartUploadState state) =>
+      state == MultipartUploadState.initiating ||
+      state == MultipartUploadState.uploading ||
+      state == MultipartUploadState.completing ||
+      state == MultipartUploadState.resuming;
+
+  static bool _isUnfinishedTask(S3MultipartUploadTask? task) =>
+      task != null &&
+      task.state != MultipartUploadState.completed &&
+      task.state != MultipartUploadState.aborted;
+
+  /// Maps a variant field to its upload kind ('movie' | 'teaser' | 'trailer').
+  static String _uploadKindForField(String field) =>
+      (field == 'teaser' || field == 'trailer') ? field : 'movie';
+
+  S3MultipartUploadTask? _globalTaskForKind(String kind) => switch (kind) {
+        'teaser' => teaserUploadTask,
+        'trailer' => trailerUploadTask,
+        _ => primaryUploadTask,
+      };
+
+  TextEditingController _sharedControllerForKind(String kind) =>
+      switch (kind) {
+        'teaser' => teaserUrlController,
+        'trailer' => trailerUrlController,
+        _ => movieUrlController,
+      };
+
+  void _setGlobalUploadTask(String kind, S3MultipartUploadTask? task) {
+    switch (kind) {
+      case 'teaser':
+        teaserUploadTask = task;
+        break;
+      case 'trailer':
+        trailerUploadTask = task;
+        break;
+      default:
+        primaryUploadTask = task;
+    }
+  }
+
+  void _setGlobalUploadSelection(String kind, html.File file) {
+    switch (kind) {
+      case 'teaser':
+        teaserSelectedFile = file;
+        teaserFileName = file.name;
+        _isTeaserUploading = true;
+        teaserUploadProgress = 0.01;
+        break;
+      case 'trailer':
+        trailerSelectedFile = file;
+        trailerFileName = file.name;
+        _isTrailerUploading = true;
+        trailerUploadProgress = 0.01;
+        break;
+      default:
+        primarySelectedFile = file;
+        movieFileName = file.name;
+        _isMovieUploading = true;
+        movieUploadProgress = 0.01;
+    }
+  }
+
+  void _setGlobalUploadProgress(String kind, MultipartProgressInfo? info,
+      double progress, bool uploading) {
+    switch (kind) {
+      case 'teaser':
+        teaserUploadProgressInfo = info;
+        teaserUploadProgress = progress;
+        _isTeaserUploading = uploading;
+        break;
+      case 'trailer':
+        trailerUploadProgressInfo = info;
+        trailerUploadProgress = progress;
+        _isTrailerUploading = uploading;
+        break;
+      default:
+        primaryUploadProgressInfo = info;
+        movieUploadProgress = progress;
+        _isMovieUploading = uploading;
+    }
+  }
+
+  /// Shared implementation behind the primary/teaser/trailer multipart
+  /// uploads. Callbacks always act on the task instance that produced them,
+  /// are dropped after a form reset, and only touch the variant slot they
+  /// were started for.
+  Future<void> _startVideoMultipartUpload({
+    required String kind,
     required html.File file,
     required String contentId,
     required String taskId,
     String? language,
     String? field,
   }) async {
-    primarySelectedFile = file;
-    movieFileName = file.name;
-    _isMovieUploading = true;
-    movieUploadProgress = 0.01;
-    if (language != null && field != null) {
-      final variantKey = _movieVariantKey(language, field);
+    final generation = _formGeneration;
+    final variantKey = (language != null && field != null)
+        ? _movieVariantKey(language, field)
+        : null;
+    _setGlobalUploadSelection(kind, file);
+    if (variantKey != null) {
       _movieVariantUploading[variantKey] = true;
       _movieVariantUploadProgress[variantKey] = 0.01;
+      _variantSelectedFiles[variantKey] = file;
+      _variantUploadErrors.remove(variantKey);
+      _variantUploadProgressInfo.remove(variantKey);
     }
     notifyListeners();
 
-    primaryUploadTask = S3MultipartUploadTask(
+    late final S3MultipartUploadTask task;
+    task = S3MultipartUploadTask(
       localTaskId: taskId,
       file: file,
       contentId: contentId,
       onProgress: (info) {
-        primaryUploadProgressInfo = info;
-        movieUploadProgress = (info.percentage / 100.0).clamp(0.0, 1.0);
-        _isMovieUploading = (info.state == MultipartUploadState.initiating ||
-            info.state == MultipartUploadState.uploading ||
-            info.state == MultipartUploadState.completing ||
-            info.state == MultipartUploadState.resuming);
+        if (generation != _formGeneration) return;
+        final isCurrentGlobal = identical(_globalTaskForKind(kind), task);
+        final isCurrentVariant = variantKey == null ||
+            identical(_variantUploadTasks[variantKey], task);
+        final uploading = _isActiveUploadState(info.state);
+        final progress = (info.percentage / 100.0).clamp(0.0, 1.0);
 
-        if (language != null && field != null) {
-          final variantKey = _movieVariantKey(language, field);
-          _movieVariantUploading[variantKey] = _isMovieUploading;
-          _movieVariantUploadProgress[variantKey] = movieUploadProgress;
+        if (isCurrentGlobal) {
+          _setGlobalUploadProgress(kind, info, progress, uploading);
+        }
+        if (variantKey != null && isCurrentVariant) {
+          _variantUploadProgressInfo[variantKey] = info;
+          _movieVariantUploading[variantKey] = uploading;
+          _movieVariantUploadProgress[variantKey] = progress;
+          if (info.state == MultipartUploadState.failed) {
+            _variantUploadErrors[variantKey] =
+                info.errorMessage ?? 'Upload failed.';
+          }
         }
 
-        if (info.state == MultipartUploadState.completed) {
-          final finalUrl = (primaryUploadTask?.videoUrl.isNotEmpty == true)
-              ? primaryUploadTask!.videoUrl
-              : (info.videoUrl.isNotEmpty
-                  ? info.videoUrl
-                  : (primaryUploadTask?.key ?? ''));
-          if (finalUrl.isNotEmpty) {
-            movieUrlController.text = finalUrl;
-            if (language != null && field != null) {
-              movieVariantController(language, field).text = finalUrl;
-            } else {
-              for (final langMap in _movieVariantControllers.values) {
-                if (langMap.containsKey('movie')) {
-                  langMap['movie']!.text = finalUrl;
-                }
-              }
-            }
+        if (info.state == MultipartUploadState.completed && isCurrentVariant) {
+          _applyMultipartVideoUrl(
+            field: kind,
+            url: _resolveMultipartFinalUrl(task, info),
+            sharedController: _sharedControllerForKind(kind),
+            isCurrentTask: isCurrentGlobal,
+            language: language,
+            variantField: field,
+          );
+          if (isCurrentGlobal) {
+            _setGlobalUploadProgress(kind, info, 1.0, false);
           }
-          _isMovieUploading = false;
-          if (language != null && field != null) {
-            final variantKey = _movieVariantKey(language, field);
+          if (variantKey != null) {
             _movieVariantUploading[variantKey] = false;
             _movieVariantUploadProgress[variantKey] = 1.0;
+            _variantUploadErrors.remove(variantKey);
           }
         }
         notifyListeners();
       },
     );
+    _setGlobalUploadTask(kind, task);
+    if (variantKey != null) {
+      _variantUploadTasks[variantKey] = task;
+    }
 
-    await primaryUploadTask!.startOrResume();
+    await task.startOrResume();
   }
+
+  Future<void> startPrimaryMultipartUpload({
+    required html.File file,
+    required String contentId,
+    required String taskId,
+    String? language,
+    String? field,
+  }) =>
+      _startVideoMultipartUpload(
+        kind: 'movie',
+        file: file,
+        contentId: contentId,
+        taskId: taskId,
+        language: language,
+        field: field,
+      );
 
   Future<void> startTeaserMultipartUpload({
     required html.File file,
@@ -236,51 +447,15 @@ class VideoProvider extends ChangeNotifier {
     required String taskId,
     String? language,
     String? field,
-  }) async {
-    teaserSelectedFile = file;
-    teaserFileName = file.name;
-    _isTeaserUploading = true;
-    teaserUploadProgress = 0.01;
-    notifyListeners();
-
-    teaserUploadTask = S3MultipartUploadTask(
-      localTaskId: taskId,
-      file: file,
-      contentId: contentId,
-      onProgress: (info) {
-        teaserUploadProgressInfo = info;
-        teaserUploadProgress = (info.percentage / 100.0).clamp(0.0, 1.0);
-        _isTeaserUploading = (info.state == MultipartUploadState.initiating ||
-            info.state == MultipartUploadState.uploading ||
-            info.state == MultipartUploadState.completing ||
-            info.state == MultipartUploadState.resuming);
-
-        if (info.state == MultipartUploadState.completed) {
-          final finalUrl = (teaserUploadTask?.videoUrl.isNotEmpty == true)
-              ? teaserUploadTask!.videoUrl
-              : (info.videoUrl.isNotEmpty
-                  ? info.videoUrl
-                  : (teaserUploadTask?.key ?? ''));
-          if (finalUrl.isNotEmpty) {
-            teaserUrlController.text = finalUrl;
-            if (language != null && field != null) {
-              movieVariantController(language, field).text = finalUrl;
-            } else {
-              for (final langMap in _movieVariantControllers.values) {
-                if (langMap.containsKey('teaser')) {
-                  langMap['teaser']!.text = finalUrl;
-                }
-              }
-            }
-          }
-          _isTeaserUploading = false;
-        }
-        notifyListeners();
-      },
-    );
-
-    await teaserUploadTask!.startOrResume();
-  }
+  }) =>
+      _startVideoMultipartUpload(
+        kind: 'teaser',
+        file: file,
+        contentId: contentId,
+        taskId: taskId,
+        language: language,
+        field: field,
+      );
 
   Future<void> startTrailerMultipartUpload({
     required html.File file,
@@ -288,51 +463,92 @@ class VideoProvider extends ChangeNotifier {
     required String taskId,
     String? language,
     String? field,
-  }) async {
-    trailerSelectedFile = file;
-    trailerFileName = file.name;
-    _isTrailerUploading = true;
-    trailerUploadProgress = 0.01;
-    notifyListeners();
+  }) =>
+      _startVideoMultipartUpload(
+        kind: 'trailer',
+        file: file,
+        contentId: contentId,
+        taskId: taskId,
+        language: language,
+        field: field,
+      );
 
-    trailerUploadTask = S3MultipartUploadTask(
-      localTaskId: taskId,
-      file: file,
-      contentId: contentId,
-      onProgress: (info) {
-        trailerUploadProgressInfo = info;
-        trailerUploadProgress = (info.percentage / 100.0).clamp(0.0, 1.0);
-        _isTrailerUploading = (info.state == MultipartUploadState.initiating ||
-            info.state == MultipartUploadState.uploading ||
-            info.state == MultipartUploadState.completing ||
-            info.state == MultipartUploadState.resuming);
-
-        if (info.state == MultipartUploadState.completed) {
-          final finalUrl = (trailerUploadTask?.videoUrl.isNotEmpty == true)
-              ? trailerUploadTask!.videoUrl
-              : (info.videoUrl.isNotEmpty
-                  ? info.videoUrl
-                  : (trailerUploadTask?.key ?? ''));
-          if (finalUrl.isNotEmpty) {
-            trailerUrlController.text = finalUrl;
-            if (language != null && field != null) {
-              movieVariantController(language, field).text = finalUrl;
-            } else {
-              for (final langMap in _movieVariantControllers.values) {
-                if (langMap.containsKey('trailer')) {
-                  langMap['trailer']!.text = finalUrl;
-                }
-              }
-            }
-          }
-          _isTrailerUploading = false;
-        }
-        notifyListeners();
-      },
-    );
-
-    await trailerUploadTask!.startOrResume();
+  void pauseVariantUpload(String language, String field) {
+    _variantUploadTasks[_movieVariantKey(language, field)]?.pause();
   }
+
+  Future<void> resumeVariantUpload(String language, String field) async {
+    final key = _movieVariantKey(language, field);
+    final task = _variantUploadTasks[key];
+    if (task == null) return;
+    _variantUploadErrors.remove(key);
+    await task.startOrResume(reselectedFile: _variantSelectedFiles[key]);
+  }
+
+  Future<void> retryVariantUpload(String language, String field) =>
+      resumeVariantUpload(language, field);
+
+  /// Cancels only the upload for [language]/[field]; uploads for other
+  /// languages and other media fields keep running.
+  Future<bool> abortVariantUpload(
+    String language,
+    String field, {
+    BuildContext? context,
+  }) async {
+    final key = _movieVariantKey(language, field);
+    final task = _variantUploadTasks[key];
+    final success = task == null ? true : await task.abort();
+    if (success) {
+      _detachVariantUpload(language, field);
+      movieVariantController(language, field).clear();
+    }
+    notifyListeners();
+    if (context != null && context.mounted) {
+      CustomToast.show(
+        context,
+        success
+            ? "Upload cancelled successfully."
+            : "Unable to cancel the upload. Please try again.",
+        isSuccess: success,
+      );
+    }
+    return success;
+  }
+
+  /// Drops the per-variant upload bookkeeping for [language]/[field] and, if
+  /// that task was also the most recent upload of its kind, the legacy
+  /// single-slot state too.
+  void _detachVariantUpload(String language, String field) {
+    final key = _movieVariantKey(language, field);
+    final task = _variantUploadTasks.remove(key);
+    _variantUploadProgressInfo.remove(key);
+    _variantSelectedFiles.remove(key);
+    _variantUploadErrors.remove(key);
+    _movieVariantUploading[key] = false;
+    _movieVariantUploadProgress[key] = 0.0;
+    final kind = _uploadKindForField(field);
+    if (task != null && identical(_globalTaskForKind(kind), task)) {
+      _setGlobalUploadTask(kind, null);
+      _setGlobalUploadProgress(kind, null, 0.0, false);
+      switch (kind) {
+        case 'teaser':
+          teaserSelectedFile = null;
+          break;
+        case 'trailer':
+          trailerSelectedFile = null;
+          break;
+        default:
+          primarySelectedFile = null;
+      }
+    }
+  }
+
+  bool get _hasUnfinishedVariantUploads =>
+      _variantUploadTasks.values.any(_isUnfinishedTask);
+
+  bool get _hasActiveVariantUploads => _variantUploadTasks.values.any(
+      (t) => _isActiveUploadState(t.state) ||
+          t.state == MultipartUploadState.aborting);
 
   void pausePrimaryMultipartUpload() {
     primaryUploadTask?.pause();
@@ -430,6 +646,7 @@ class VideoProvider extends ChangeNotifier {
     if (primarySelectedFile != null) return true;
     if (teaserSelectedFile != null) return true;
     if (trailerSelectedFile != null) return true;
+    if (_variantSelectedFiles.isNotEmpty) return true;
     if (priceController.text.trim().isNotEmpty) return true;
     if (releaseDateController.text.trim().isNotEmpty) return true;
     if (hasUploadedAgreement) return true;
@@ -471,6 +688,8 @@ class VideoProvider extends ChangeNotifier {
       fields.forEach((k, ctrl) {
         m[k] = ctrl.text.trim();
       });
+      final createdId = _variantContentIds[lang];
+      if (createdId != null) m[_draftContentIdKey] = createdId.toString();
       variantsMap[lang] = m;
     });
 
@@ -673,8 +892,15 @@ class VideoProvider extends ChangeNotifier {
     _directorList = List<String>.from(draft.directorList);
 
     // Variants
+    _isEditMode = draft.formType == 'editMovie' &&
+        (draft.contentId ?? 0) > 0;
     draft.languageVariants.forEach((lang, fields) {
       fields.forEach((k, v) {
+        if (k == _draftContentIdKey) {
+          final id = int.tryParse(v);
+          if (id != null && id > 0) _variantContentIds[lang] = id;
+          return;
+        }
         movieVariantController(lang, k).text = v;
       });
     });
@@ -817,19 +1043,28 @@ class VideoProvider extends ChangeNotifier {
   Future<bool> abortAllActiveMultipartUploads({BuildContext? context}) async {
     final futures = <Future<bool>>[];
     if (primaryUploadTask != null &&
+        !_variantUploadTasks.values.any((t) => identical(t, primaryUploadTask)) &&
         primaryUploadTask!.state != MultipartUploadState.completed &&
         primaryUploadTask!.state != MultipartUploadState.aborted) {
       futures.add(abortPrimaryMultipartUpload());
     }
     if (teaserUploadTask != null &&
+        !_variantUploadTasks.values.any((t) => identical(t, teaserUploadTask)) &&
         teaserUploadTask!.state != MultipartUploadState.completed &&
         teaserUploadTask!.state != MultipartUploadState.aborted) {
       futures.add(abortTeaserMultipartUpload());
     }
     if (trailerUploadTask != null &&
+        !_variantUploadTasks.values.any((t) => identical(t, trailerUploadTask)) &&
         trailerUploadTask!.state != MultipartUploadState.completed &&
         trailerUploadTask!.state != MultipartUploadState.aborted) {
       futures.add(abortTrailerMultipartUpload());
+    }
+    for (final entry in _variantUploadTasks.entries.toList()) {
+      if (!_isUnfinishedTask(entry.value)) continue;
+      final parts = entry.key.split('::');
+      if (parts.length != 2) continue;
+      futures.add(abortVariantUpload(parts[0], parts[1]));
     }
     if (futures.isEmpty) return true;
     final results = await Future.wait(futures);
@@ -845,6 +1080,7 @@ class VideoProvider extends ChangeNotifier {
   }
 
   bool get isAnyVideoUploading =>
+      _hasActiveVariantUploads ||
       _isMovieUploading ||
       _isTeaserUploading ||
       _isTrailerUploading ||
@@ -868,6 +1104,7 @@ class VideoProvider extends ChangeNotifier {
               trailerUploadTask!.state == MultipartUploadState.aborting));
 
   bool get hasActiveOrIncompleteUploads =>
+      _hasUnfinishedVariantUploads ||
       (primaryUploadTask != null &&
           primaryUploadTask!.state != MultipartUploadState.completed &&
           primaryUploadTask!.state != MultipartUploadState.aborted) ||
@@ -2293,6 +2530,94 @@ class VideoProvider extends ChangeNotifier {
     return null;
   }
 
+  static String _urlPathForLog(String? url) {
+    final value = (url ?? '').trim();
+    if (value.isEmpty) return '<empty>';
+    // Log only the object path, never query strings (presigned tokens etc.).
+    return Uri.tryParse(value)?.path ?? '<invalid>';
+  }
+
+  /// Resolves the URL to send to the Edit Content API for a single media
+  /// [field] ('movie', 'teaser', 'trailer', 'poster1'..'poster3').
+  ///
+  /// The Edit UI uploads into the per-language variant controllers, while
+  /// older flows write the shared controller, so both are consulted:
+  ///  1. A newly uploaded URL (any non-empty value that differs from the
+  ///     [loaded] server value) wins: the file was replaced.
+  ///  2. An empty shared controller while [loaded] is set means the user
+  ///     deleted the file (every delete path clears the shared controller).
+  ///  3. Otherwise the field is untouched and the existing URL is kept.
+  @visibleForTesting
+  String resolveEditedMediaUrl(
+    String field,
+    String loaded,
+    TextEditingController sharedController,
+  ) {
+    final original = loaded.trim();
+    final candidates = <String>[
+      for (final lang in _selectedLanguages)
+        _movieVariantControllers[(lang.language ?? '').trim()]?[field]
+                ?.text
+                .trim() ??
+            '',
+      sharedController.text.trim(),
+    ];
+    for (final candidate in candidates) {
+      if (candidate.isNotEmpty && candidate != original) return candidate;
+    }
+    if (sharedController.text.trim().isEmpty && original.isNotEmpty) {
+      return '';
+    }
+    return original.isNotEmpty ? original : sharedController.text.trim();
+  }
+
+  static bool _isSubtitleSlot(String entry) {
+    final value = entry.trim();
+    return value.isEmpty ||
+        value.startsWith('http://') ||
+        value.startsWith('https://');
+  }
+
+  /// Subtitle-file entries of a stored `subtitleLanguageList`, positionally
+  /// aligned with the record's languages.
+  static List<String> _subtitleSlots(List<String>? stored) =>
+      (stored ?? const <String>[])
+          .where(_isSubtitleSlot)
+          .map((e) => e.trim())
+          .toList();
+
+  /// Builds `subtitleLanguageList` for Edit Content. Each language's subtitle
+  /// comes from its own tile, so deleting or replacing one language's
+  /// subtitle leaves every other language's subtitle intact. Positions stay
+  /// aligned with the record's languages (an empty entry marks a language
+  /// without a subtitle when a later language still has one). Subtitle
+  /// language names chosen in the picker are kept as before.
+  @visibleForTesting
+  List<String> resolveEditedSubtitleList() {
+    final names =
+        _selectedSubLanguages.where((e) => !_isSubtitleSlot(e)).toList();
+    final languages = _selectedLanguages
+        .map((l) => (l.language ?? '').trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    final slots = <String>[
+      for (final lang in languages)
+        _movieVariantControllers[lang]?['subtitle']?.text.trim() ?? '',
+    ];
+    // Subtitle URLs stored beyond the record's languages have no tile; keep
+    // them untouched.
+    final loadedSlots = _subtitleSlots(_content?.subtitleLanguageList);
+    final extra = loadedSlots.length > languages.length
+        ? loadedSlots.sublist(languages.length).where((e) => e.isNotEmpty)
+        : const Iterable<String>.empty();
+    if (extra.isEmpty) {
+      while (slots.isNotEmpty && slots.last.isEmpty) {
+        slots.removeLast();
+      }
+    }
+    return [...names, ...slots, ...extra];
+  }
+
   Future<Content?> editContent(BuildContext context, int movieId) async {
     final localSharePreferences = LocalSharePreferences();
     final mediaHouse = await localSharePreferences.getMediaHouse();
@@ -2333,10 +2658,16 @@ class VideoProvider extends ChangeNotifier {
       saveContent.languageList = selectedLanguages;
       saveContent.mediaHouseId = existingContent?.mediaHouseId ?? mediaHouse.id;
       saveContent.price = double.tryParse(priceController.text) ?? 0.0;
+      final loadedPosters = (existingContent?.posterUrlList ?? const <String>[])
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      String loadedPoster(int i) =>
+          loadedPosters.length > i ? loadedPosters[i] : '';
       saveContent.posterUrlList = [
-        poster1Controller.text,
-        poster2Controller.text,
-        poster3Controller.text,
+        resolveEditedMediaUrl('poster1', loadedPoster(0), poster1Controller),
+        resolveEditedMediaUrl('poster2', loadedPoster(1), poster2Controller),
+        resolveEditedMediaUrl('poster3', loadedPoster(2), poster3Controller),
       ];
       saveContent.ratings = existingContent?.ratings ?? 0;
       saveContent.ratingCount = existingContent?.ratingCount ?? 0;
@@ -2352,28 +2683,27 @@ class VideoProvider extends ChangeNotifier {
           int.tryParse(numberOfAttemptController.text.trim()) ?? 0;
       saveContent.fullAttempt =
           int.tryParse(fullAttemptController.text.trim()) ?? 0;
-      saveContent.subtitleLanguageList = selectedSubLanguages;
+      saveContent.subtitleLanguageList = resolveEditedSubtitleList();
       saveContent.sensorCertificate = censorCertificateController.text;
       saveContent.type = typeController.text;
       saveContent.title = titleController.text;
-      if (teaserUrlController.text.trim().isEmpty) {
-        for (final langMap in _movieVariantControllers.values) {
-          if (langMap['teaser']?.text.trim().isNotEmpty == true) {
-            teaserUrlController.text = langMap['teaser']!.text.trim();
-            break;
-          }
-        }
-      }
-      if (trailerUrlController.text.trim().isEmpty) {
-        for (final langMap in _movieVariantControllers.values) {
-          if (langMap['trailer']?.text.trim().isNotEmpty == true) {
-            trailerUrlController.text = langMap['trailer']!.text.trim();
-            break;
-          }
-        }
-      }
-      saveContent.teaserUrl = teaserUrlController.text;
-      saveContent.trailerUrl = trailerUrlController.text;
+      // Each media field is resolved independently so that replacing one
+      // file (e.g. the trailer) can never overwrite another (e.g. the movie),
+      // and untouched fields keep their previously saved URL.
+      saveContent.contentUrl = resolveEditedMediaUrl(
+          'movie', existingContent?.contentUrl ?? '', movieUrlController);
+      saveContent.teaserUrl = resolveEditedMediaUrl(
+          'teaser', existingContent?.teaserUrl ?? '', teaserUrlController);
+      saveContent.trailerUrl = resolveEditedMediaUrl(
+          'trailer', existingContent?.trailerUrl ?? '', trailerUrlController);
+      movieUrlController.text = saveContent.contentUrl ?? '';
+      teaserUrlController.text = saveContent.teaserUrl ?? '';
+      trailerUrlController.text = saveContent.trailerUrl ?? '';
+      debugPrint('[MediaUrlMapping] editContent($movieId) '
+          'contentUrl=${_urlPathForLog(saveContent.contentUrl)} '
+          'trailerUrl=${_urlPathForLog(saveContent.trailerUrl)} '
+          'teaserUrl=${_urlPathForLog(saveContent.teaserUrl)} '
+          'posters=${saveContent.posterUrlList?.map(_urlPathForLog).toList()}');
       saveContent.uploadDateTime = isoDate;
       saveContent.views = existingContent?.views ?? 0;
 
@@ -3221,6 +3551,7 @@ class VideoProvider extends ChangeNotifier {
 
   void setValu(Content movie) {
     _content = movie;
+    _isEditMode = (movie.id ?? 0) > 0;
     _activeContentId = movie.id?.toString();
     releaseDateController.text = movie.releaseDate ?? "";
     ageRatingController.text = movie.ageRating ?? '';
@@ -3322,9 +3653,19 @@ class VideoProvider extends ChangeNotifier {
       }
     }
 
+    // Subtitle files are stored per language in `subtitleLanguageList`
+    // (Add Content saves one URL per language, in language order). Entries
+    // that are not URLs are subtitle-language selections from the picker and
+    // are kept in [_selectedSubLanguages] only.
+    final subtitleSlots = _subtitleSlots(movie.subtitleLanguageList);
+    var subtitleIndex = 0;
     for (final lang in _selectedLanguages) {
       final name = (lang.language ?? '').trim();
       if (name.isNotEmpty) {
+        final subtitleForLanguage = subtitleIndex < subtitleSlots.length
+            ? subtitleSlots[subtitleIndex]
+            : '';
+        subtitleIndex++;
         movieVariantController(name, 'poster1');
         final map = _movieVariantControllers[name];
         if (map != null) {
@@ -3334,7 +3675,7 @@ class VideoProvider extends ChangeNotifier {
           map['teaser']!.text = teaserUrlController.text;
           map['trailer']!.text = trailerUrlController.text;
           map['movie']!.text = movieUrlController.text;
-          map['subtitle']!.text = _selectedSubLanguages.join(', ');
+          map['subtitle']!.text = subtitleForLanguage;
         }
       }
     }
@@ -3926,6 +4267,13 @@ class VideoProvider extends ChangeNotifier {
     }
   }
 
+  /// The ID of the record currently being edited/saved, or null when there
+  /// is no real backend record yet (callers must not upload in that case).
+  String? get _realActiveContentId {
+    final id = int.tryParse(_activeContentId ?? '');
+    return (id != null && id > 0) ? id.toString() : null;
+  }
+
   Future<void> uploadVideoWeb(context, bool isTrailer) async {
     await uploadVideoWebByType(context, isTrailer ? "trailer" : "movie");
   }
@@ -3979,11 +4327,19 @@ bytesLength: null
 
         notifyListeners();
 
-        final cId = (_activeContentId != null &&
-                _activeContentId!.isNotEmpty &&
-                _activeContentId != "0")
-            ? _activeContentId!
-            : "1001";
+        final cId = _realActiveContentId;
+        if (cId == null) {
+          // Never register an upload under a placeholder/shared content ID.
+          primarySelectedFile = null;
+          movieFileName = null;
+          notifyListeners();
+          CustomToast.show(
+            context,
+            'Please save the content details before uploading the movie file.',
+            isSuccess: false,
+          );
+          return;
+        }
 
         await startPrimaryMultipartUpload(
           file: file,
@@ -4057,14 +4413,16 @@ bytesLength: null
             _isMovieUploading = false;
 
             primarySelectedFile = file;
-            final cId = (_activeContentId != null && _activeContentId!.isNotEmpty && _activeContentId != "0")
-                ? _activeContentId!
-                : "1001";
-            startPrimaryMultipartUpload(
-              file: file,
-              contentId: cId,
-              taskId: 'primary_$cId',
-            );
+            // The URL above is already final. Only mirror the file into the
+            // record's multipart storage when a real content ID exists.
+            final cId = _realActiveContentId;
+            if (cId != null) {
+              startPrimaryMultipartUpload(
+                file: file,
+                contentId: cId,
+                taskId: 'primary_$cId',
+              );
+            }
           }
           CustomToast.show(
             context,
@@ -4547,6 +4905,19 @@ bytesLength: null
   }
 
   void disposeData() {
+    // Detach any in-flight multipart callbacks from the form being reset so
+    // they cannot write their URLs into the next Add/Edit form.
+    _formGeneration++;
+    _isEditMode = false;
+    _variantContentIds.clear();
+    _submittedVariantLanguages.clear();
+    _variantUploadTasks.clear();
+    _variantUploadProgressInfo.clear();
+    _variantSelectedFiles.clear();
+    _variantUploadErrors.clear();
+    _variantSentBytes.clear();
+    _variantTotalBytes.clear();
+    _variantLocalPreview.clear();
     videoController.clear();
     ageRatingController.clear();
     statusController.clear();
@@ -5006,113 +5377,162 @@ BODY: $responseBody
   String _movieVariantKey(String language, String field) => '$language::$field';
 
   double movieVariantUploadProgress(String language, String field) {
-    if (field == 'teaser') {
-      if (teaserUploadProgressInfo != null && _isTeaserUploading) {
-        return (teaserUploadProgressInfo!.percentage / 100.0).clamp(0.0, 1.0);
-      }
-      return teaserUploadProgress;
-    } else if (field == 'trailer') {
-      if (trailerUploadProgressInfo != null && _isTrailerUploading) {
-        return (trailerUploadProgressInfo!.percentage / 100.0).clamp(0.0, 1.0);
-      }
-      return trailerUploadProgress;
-    } else if ((field == 'movie' || field == 'video') && _isMovieUploading) {
-      if (primaryUploadProgressInfo != null) {
-        return (primaryUploadProgressInfo!.percentage / 100.0).clamp(0.0, 1.0);
-      }
-      return movieUploadProgress;
+    final key = _movieVariantKey(language, field);
+    final info = _variantUploadProgressInfo[key];
+    if (info != null && _isActiveUploadState(info.state)) {
+      return (info.percentage / 100.0).clamp(0.0, 1.0);
     }
-    return _movieVariantUploadProgress[_movieVariantKey(language, field)] ?? 0.0;
+    return _movieVariantUploadProgress[key] ?? 0.0;
   }
 
+  /// Upload state is tracked per language *and* per media field, so a Hindi
+  /// trailer upload never marks the English (or the Hindi teaser) tile busy.
   bool isMovieVariantUploading(String language, String field) {
-    if (field == 'teaser') {
-      return _isTeaserUploading;
-    } else if (field == 'trailer') {
-      return _isTrailerUploading;
-    } else if (field == 'movie' || field == 'video') {
-      return _isMovieUploading;
-    }
     return _movieVariantUploading[_movieVariantKey(language, field)] ?? false;
   }
 
+  /// Fields that are stored once per content record by the backend
+  /// (`posterUrlList`, `teaserUrl`, `trailerUrl`, `contentUrl`). Subtitles are
+  /// not listed: `subtitleLanguageList` holds one entry per language.
+  static const Set<String> _recordLevelMediaFields = {
+    'poster1',
+    'poster2',
+    'poster3',
+    'teaser',
+    'trailer',
+    'movie',
+    'video',
+  };
+
+  /// True while the form is editing an existing record (set by [setValu],
+  /// reset by [disposeData]). In Add Content every language is its own record.
+  bool _isEditMode = false;
+  bool get isEditingExistingContent => _isEditMode;
+
+  /// Languages whose tile for [field] represents the same stored value as
+  /// [language]'s tile. In Edit Content a record-level field is shared by all
+  /// language tiles of that record; everywhere else each language is separate.
+  List<String> _languagesSharingField(String language, String field) {
+    if (_isEditMode && _recordLevelMediaFields.contains(field)) {
+      return {language, ..._movieVariantControllers.keys}.toList();
+    }
+    return [language];
+  }
+
+  TextEditingController? _sharedControllerForField(String field) =>
+      switch (field) {
+        'poster1' => poster1Controller,
+        'poster2' => poster2Controller,
+        'poster3' => poster3Controller,
+        'teaser' => teaserUrlController,
+        'trailer' => trailerUrlController,
+        'movie' || 'video' => movieUrlController,
+        _ => null,
+      };
+
+  void _setSharedFieldProgress(String field, double value) {
+    switch (field) {
+      case 'poster1':
+        poster1UploadProgress = value;
+        break;
+      case 'poster2':
+        poster2UploadProgress = value;
+        break;
+      case 'poster3':
+        poster3UploadProgress = value;
+        break;
+      case 'teaser':
+        teaserUploadProgress = value;
+        if (value == 0.0) teaserFileName = null;
+        break;
+      case 'trailer':
+        trailerUploadProgress = value;
+        if (value == 0.0) trailerFileName = null;
+        break;
+      case 'movie':
+      case 'video':
+        movieUploadProgress = value;
+        if (value == 0.0) movieFileName = null;
+        break;
+    }
+  }
+
+  /// Removes the media in [field] for [language] only (Add Content, and
+  /// subtitles everywhere), or for the whole record when editing a
+  /// record-level field. Other languages and other fields are untouched.
   void clearMovieVariant(String language, String field) {
-    final controller = movieVariantController(language, field);
-    controller.clear();
-
-    final variantKey = _movieVariantKey(language, field);
-    _movieVariantUploadProgress[variantKey] = 0.0;
-    _movieVariantUploading[variantKey] = false;
-
-    if (field == 'movie' || field == 'video') {
-      if (primaryUploadTask != null &&
-          primaryUploadTask!.state != MultipartUploadState.completed &&
-          primaryUploadTask!.state != MultipartUploadState.aborted) {
-        primaryUploadTask!.abort();
-      }
-      movieUrlController.clear();
-      movieFileName = null;
-      _isMovieUploading = false;
-      movieUploadProgress = 0.0;
-      primaryUploadProgressInfo = null;
-      primarySelectedFile = null;
-      primaryUploadTask = null;
-      _movieVariantDurations.remove(language);
-      for (final langMap in _movieVariantControllers.values) {
-        langMap['movie']?.clear();
-        langMap['video']?.clear();
-      }
-    } else if (field == 'teaser') {
-      if (teaserUploadTask != null &&
-          teaserUploadTask!.state != MultipartUploadState.completed &&
-          teaserUploadTask!.state != MultipartUploadState.aborted) {
-        teaserUploadTask!.abort();
-      }
-      teaserUrlController.clear();
-      teaserFileName = null;
-      _isTeaserUploading = false;
-      teaserUploadProgress = 0.0;
-      teaserUploadProgressInfo = null;
-      teaserSelectedFile = null;
-      teaserUploadTask = null;
-      for (final langMap in _movieVariantControllers.values) {
-        langMap['teaser']?.clear();
-      }
-    } else if (field == 'trailer') {
-      if (trailerUploadTask != null &&
-          trailerUploadTask!.state != MultipartUploadState.completed &&
-          trailerUploadTask!.state != MultipartUploadState.aborted) {
-        trailerUploadTask!.abort();
-      }
-      trailerUrlController.clear();
-      trailerFileName = null;
-      _isTrailerUploading = false;
-      trailerUploadProgress = 0.0;
-      trailerUploadProgressInfo = null;
-      trailerSelectedFile = null;
-      trailerUploadTask = null;
-      for (final langMap in _movieVariantControllers.values) {
-        langMap['trailer']?.clear();
-      }
-    } else if (field == 'poster1') {
-      poster1Controller.clear();
-      poster1UploadProgress = 0.0;
-    } else if (field == 'poster2') {
-      poster2Controller.clear();
-      poster2UploadProgress = 0.0;
-    } else if (field == 'poster3') {
-      poster3Controller.clear();
-      poster3UploadProgress = 0.0;
-    } else if (field == 'censor') {
+    if (field == 'censor') {
       censorCertificateController.clear();
       censorUploadProgress = 0.0;
-    } else if (field == 'agreement') {
+      notifyListeners();
+      return;
+    }
+    if (field == 'agreement') {
       agreementDocumentUrlController.clear();
       _agreementFileName = null;
       _agreementUploadProgress = 0.0;
+      notifyListeners();
+      return;
     }
 
+    final targets = _languagesSharingField(language, field);
+    for (final lang in targets) {
+      final task = _variantUploadTasks[_movieVariantKey(lang, field)];
+      if (_isUnfinishedTask(task)) {
+        task!.abort();
+      }
+      _detachVariantUpload(lang, field);
+      movieVariantController(lang, field).clear();
+      if (field == 'movie' || field == 'video') {
+        _movieVariantDurations.remove(lang);
+      }
+    }
+
+    final shared = _sharedControllerForField(field);
+    if (shared != null) {
+      // Keep the shared (record/summary) controller consistent: in Edit it is
+      // the record value and is cleared; in Add it mirrors the first language
+      // that still has this media.
+      String replacement = '';
+      if (!_isEditMode) {
+        for (final langMap in _movieVariantControllers.values) {
+          final value = langMap[field]?.text.trim() ?? '';
+          if (value.isNotEmpty) {
+            replacement = value;
+            break;
+          }
+        }
+      }
+      shared.text = replacement;
+      _setSharedFieldProgress(field, replacement.isEmpty ? 0.0 : 1.0);
+      final kind = _uploadKindForField(field);
+      final legacyTask = _globalTaskForKind(kind);
+      if (replacement.isEmpty &&
+          const {'teaser', 'trailer', 'movie', 'video'}.contains(field) &&
+          _isUnfinishedTask(legacyTask) &&
+          !_variantUploadTasks.values.any((t) => identical(t, legacyTask))) {
+        // A language-less (legacy) upload of this kind is still running and
+        // nothing else holds this media any more: cancel it as before.
+        legacyTask!.abort();
+        _setGlobalUploadTask(kind, null);
+        _setGlobalUploadProgress(kind, null, 0.0, false);
+      }
+    }
+    debugPrint('[MediaUrlMapping] cleared $field for ${targets.join(', ')}'
+        '${_isEditMode ? ' (record-level edit)' : ''}');
     notifyListeners();
+  }
+
+  /// Awaitable variant of [clearMovieVariant] used by the Delete buttons:
+  /// waits for any in-flight upload of the affected tile(s) to be aborted.
+  Future<void> deleteMovieVariantMedia(String language, String field) async {
+    for (final lang in _languagesSharingField(language, field)) {
+      final task = _variantUploadTasks[_movieVariantKey(lang, field)];
+      if (_isUnfinishedTask(task)) {
+        await task!.abort();
+      }
+    }
+    clearMovieVariant(language, field);
   }
 
   void resetVideoUploadStateByLabel(String label) {
@@ -5162,18 +5582,30 @@ BODY: $responseBody
         final file = uploadInput.files?.first;
         if (file == null) return;
 
-        final cId = (_activeContentId != null &&
-                _activeContentId!.isNotEmpty &&
-                _activeContentId != "0")
-            ? _activeContentId!
-            : "1001";
+        final variantKey = _movieVariantKey(language, field);
+        _movieVariantUploading[variantKey] = true;
+        _movieVariantUploadProgress[variantKey] = 0.0;
+        notifyListeners();
+
+        // Uploading never creates content: Edit Content registers the upload
+        // against the edited record; Add Content uploads with no content ID
+        // (or a record an earlier Submit already created for this language).
+        // Never a shared placeholder ID.
+        final cId = await resolveUploadContentId(context, language);
+        if (cId == null) {
+          _movieVariantUploading[variantKey] = false;
+          notifyListeners();
+          return;
+        }
 
         final timestamp = DateTime.now().millisecondsSinceEpoch;
+        final taskId = '${_uploadKindForField(field)}_'
+            '${cId.isEmpty ? 'new' : cId}_${language}_$timestamp';
         if (field == 'teaser') {
           await startTeaserMultipartUpload(
             file: file,
             contentId: cId,
-            taskId: 'teaser_${cId}_$timestamp',
+            taskId: taskId,
             language: language,
             field: field,
           );
@@ -5181,7 +5613,7 @@ BODY: $responseBody
           await startTrailerMultipartUpload(
             file: file,
             contentId: cId,
-            taskId: 'trailer_${cId}_$timestamp',
+            taskId: taskId,
             language: language,
             field: field,
           );
@@ -5189,7 +5621,7 @@ BODY: $responseBody
           await startPrimaryMultipartUpload(
             file: file,
             contentId: cId,
-            taskId: 'primary_${cId}_$timestamp',
+            taskId: taskId,
             language: language,
             field: field,
           );
@@ -5212,7 +5644,9 @@ BODY: $responseBody
     try {
       final variantKey = _movieVariantKey(language, field);
       _movieVariantUploading[variantKey] = true;
-      _movieVariantUploadProgress[variantKey] = 0.05;
+      _movieVariantUploadProgress[variantKey] = 0.0;
+      _variantSentBytes.remove(variantKey);
+      _variantTotalBytes.remove(variantKey);
       notifyListeners();
 
       final pickedFile = result.files.single;
@@ -5225,6 +5659,18 @@ BODY: $responseBody
       if (validationError != null) {
         CustomToast.show(context, validationError, isSuccess: false);
         return;
+      }
+      if (isImage) {
+        // Show the newly selected poster right away (the saved poster stays
+        // underneath until the upload succeeds).
+        final previewBytes = pickedFile.bytes ??
+            ((pickedFile.path ?? '').isEmpty
+                ? null
+                : await io.File(pickedFile.path!).readAsBytes());
+        if (previewBytes != null) {
+          _variantLocalPreview[variantKey] = previewBytes;
+          notifyListeners();
+        }
       }
       debugPrint(
           "ApiConstant.uploadVideoMetadata ${ApiConstant.uploadVideoMetadata}");
@@ -5242,6 +5688,10 @@ BODY: $responseBody
         await AuthService.authHeaders(includeJson: false),
       );
 
+      // Posters get a per-upload unique file name so that a replaced poster
+      // is stored as a new object with a new URL (see uniqueUploadFileName).
+      final uploadFileName =
+          isImage ? uniqueUploadFileName(pickedFile.name) : pickedFile.name;
       if (kIsWeb) {
         final bytes = pickedFile.bytes;
         if (bytes == null) throw Exception('Unable to read selected file.');
@@ -5249,7 +5699,7 @@ BODY: $responseBody
           http.MultipartFile.fromBytes(
             'file',
             bytes,
-            filename: pickedFile.name,
+            filename: uploadFileName,
             contentType:
                 isVideo ? _videoMediaTypeForFileName(pickedFile.name) : null,
           ),
@@ -5259,23 +5709,46 @@ BODY: $responseBody
         if (path == null || path.isEmpty) {
           throw Exception('Unable to read selected file.');
         }
+        // Stream the file so progress reflects the bytes actually sent.
+        final file = io.File(path);
+        final total = await file.length();
+        var sent = 0;
+        _variantTotalBytes[variantKey] = total;
+        _variantSentBytes[variantKey] = 0;
+        final progressStream = file.openRead().map((chunk) {
+          sent += chunk.length;
+          _variantSentBytes[variantKey] = sent;
+          if (total > 0) {
+            _movieVariantUploadProgress[variantKey] =
+                (sent / total).clamp(0.0, 1.0);
+          }
+          notifyListeners();
+          return chunk;
+        });
         request.files.add(
-          await http.MultipartFile.fromPath(
+          http.MultipartFile(
             'file',
-            path,
+            progressStream,
+            total,
+            filename: isImage ? uploadFileName : pickedFile.name,
             contentType:
                 isVideo ? _videoMediaTypeForFileName(pickedFile.name) : null,
           ),
         );
       }
 
-      _movieVariantUploadProgress[variantKey] = 0.35;
-      notifyListeners();
+      if (kIsWeb) {
+        // Web images/subtitles are sent in one request without byte events.
+        _movieVariantUploadProgress[variantKey] = 0.35;
+        notifyListeners();
+      }
 
       final response = await request.send();
       print(request);
-      _movieVariantUploadProgress[variantKey] = 0.8;
-      notifyListeners();
+      if (kIsWeb) {
+        _movieVariantUploadProgress[variantKey] = 0.8;
+        notifyListeners();
+      }
       final body = await response.stream.bytesToString();
       print(body);
       if (response.statusCode != 200 &&
@@ -5310,11 +5783,36 @@ BODY: $responseBody
               : 'Upload response did not include a URL.',
         );
       }
-      movieVariantController(language, field).text = url.trim();
+      final previousUrl = movieVariantController(language, field).text.trim();
+      for (final lang in _languagesSharingField(language, field)) {
+        movieVariantController(lang, field).text = url.trim();
+      }
+      if (isImage) {
+        if (previousUrl.isNotEmpty && previousUrl == url.trim()) {
+          debugPrint('[ImageCache] backend returned the same URL for a '
+              'replaced $field ($language); the browser may show its cached '
+              'copy until the backend issues a new URL per upload.');
+        }
+        // Replace must never show a cached copy of the previous image (some
+        // storage backends reuse the object URL for a replaced file).
+        _evictCachedImage(previousUrl);
+        _evictCachedImage(url.trim());
+      }
+      debugPrint('[MediaUrlMapping] $field -> $language '
+          'path=${Uri.tryParse(url.trim())?.path ?? ''}');
       if (field == 'teaser') {
         teaserUrlController.text = url.trim();
       } else if (field == 'trailer') {
         trailerUrlController.text = url.trim();
+      } else if (field == 'poster1') {
+        poster1Controller.text = url.trim();
+        poster1UploadProgress = 1.0;
+      } else if (field == 'poster2') {
+        poster2Controller.text = url.trim();
+        poster2UploadProgress = 1.0;
+      } else if (field == 'poster3') {
+        poster3Controller.text = url.trim();
+        poster3UploadProgress = 1.0;
       } else if (field == 'movie') {
         movieUrlController.text = url.trim();
         movieFileName = pickedFile.name;
@@ -5351,8 +5849,16 @@ BODY: $responseBody
       CustomToast.show(context, message, isSuccess: false);
     } finally {
       _movieVariantUploading[_movieVariantKey(language, field)] = false;
+      _variantLocalPreview.remove(_movieVariantKey(language, field));
       notifyListeners();
     }
+  }
+
+  void _evictCachedImage(String url) {
+    if (url.isEmpty) return;
+    try {
+      NetworkImage(url).evict();
+    } catch (_) {}
   }
 
   String _extractUploadErrorMessage(
@@ -5440,6 +5946,234 @@ BODY: $responseBody
     return io.File(path).readAsBytes();
   }
 
+  // ---------------------------------------------------------------------------
+  // Content IDs for uploads.
+  //
+  // Uploading media never creates content. In Add Content, media is uploaded
+  // with no content ID (the Initialize request omits `contentId`); the
+  // returned playback URLs live in form state and the content records are
+  // created only by the final Submit. Edit Content registers uploads against
+  // the record being edited.
+  //
+  // [_variantContentIds] holds records that already exist for this form:
+  // ones created by an earlier (partly failed) Submit, or restored from a
+  // draft. Submit updates those instead of creating duplicates.
+  // ---------------------------------------------------------------------------
+  final Map<String, int> _variantContentIds = {};
+
+  /// Languages whose content (record + cast/crew) the final Submit has fully
+  /// saved; a retried Submit skips them so nothing is saved twice.
+  final Set<String> _submittedVariantLanguages = {};
+
+  /// Language -> existing backend content ID for this Add Content session.
+  Map<String, int> get variantContentIds =>
+      Map.unmodifiable(_variantContentIds);
+
+  /// Draft key under which a language's created content ID is persisted.
+  static const String _draftContentIdKey = '_contentId';
+
+  /// Returns the content ID to register uploads for [language] against:
+  /// the edited record in Edit Content, an already existing record for the
+  /// language, or an empty string in Add Content (no record exists yet and
+  /// none is created here). Returns null (after informing the user) only
+  /// when Edit Content cannot identify its record; callers must then not
+  /// start the upload.
+  Future<String?> resolveUploadContentId(
+    BuildContext context,
+    String language,
+  ) async {
+    final name = language.trim();
+    if (_isEditMode) {
+      final id = int.tryParse(_activeContentId ?? '');
+      if (id != null && id > 0) return id.toString();
+      if (context.mounted) {
+        CustomToast.show(
+          context,
+          'Unable to identify the content being edited. Please reopen it and try again.',
+          isSuccess: false,
+        );
+      }
+      return null;
+    }
+
+    return _variantContentIds[name]?.toString() ?? '';
+  }
+
+  Future<bool> _deleteContentRecord(int id) async {
+    try {
+      final response =
+          await ApiHelper().deleteApi(ApiConstant.deleteVideoById(id));
+      return response.statusCode == 200 || response.statusCode == 204;
+    } catch (e) {
+      debugPrint('[ContentId] delete error for $id: $e');
+      return false;
+    }
+  }
+
+  /// Called when the user discards an Add Content form: removes records a
+  /// failed Submit left half-created (record saved, cast/crew not), so
+  /// nothing is left behind. Languages a Submit fully saved are real content
+  /// and are kept.
+  Future<void> discardCreatedVariantContent() async {
+    final ids = [
+      for (final entry in _variantContentIds.entries)
+        if (!_submittedVariantLanguages.contains(entry.key)) entry.value,
+    ];
+    _variantContentIds.clear();
+    _submittedVariantLanguages.clear();
+    for (final id in ids) {
+      final deleted = await _deleteContentRecord(id);
+      debugPrint('[ContentId] discard $id -> ${deleted ? 'deleted' : 'failed'}');
+    }
+  }
+
+  /// Deletes records created for languages the user has since deselected,
+  /// so the final submit leaves no orphaned content behind.
+  Future<void> _discardRecordsForDeselectedLanguages() async {
+    final selected = _selectedLanguages
+        .map((l) => (l.language ?? '').trim())
+        .where((l) => l.isNotEmpty)
+        .toSet();
+    final stale = _variantContentIds.keys
+        .where((lang) => !selected.contains(lang))
+        .toList();
+    for (final lang in stale) {
+      final id = _variantContentIds.remove(lang)!;
+      // Fully saved by an earlier Submit: real content, never delete it.
+      if (_submittedVariantLanguages.remove(lang)) continue;
+      final deleted = await _deleteContentRecord(id);
+      debugPrint('[ContentId] "$lang" deselected; record $id '
+          '${deleted ? 'deleted' : 'could not be deleted'}');
+    }
+  }
+
+  SaveContentRequest _buildMovieVariantRequest({
+    required String name,
+    required LanguageList language,
+    required Map<String, TextEditingController> variant,
+    required int mediaHouseId,
+  }) {
+    return SaveContentRequest()
+      ..id = 0
+      ..ageRating = ageRatingController.text
+      ..aggrementDocument = agreementDocumentUrl
+      ..approvalStatus = derivedApprovalStatus
+      ..approvedDateTime = ''
+      ..audioFormatList = selectedAudioFormat
+      ..availability = Availability()
+      ..castList = castList
+      ..contentUrl = variant['movie']!.text
+      ..directorList = directorList
+      ..description = descriptionController.text
+      ..genersList = selectedGeners
+      ..isAggrement = hasUploadedAgreement
+      ..isDownloadable = isDownloadable
+      ..isFeatured = isFeatured
+      ..isPaid = isRegistrationFeePaid
+      ..isReadyForApproval = isReadyForApprovalValue
+      ..registrationFeePaid = registrationFeePaidValue
+      ..registrationFeeDetails = registrationFeeDetailsValue
+      ..languageList = [
+        LanguageList(language: name, fileUrl: language.fileUrl ?? ''),
+      ]
+      ..mediaHouseId = mediaHouseId
+      ..price = double.tryParse(priceController.text) ?? 0.0
+      ..posterUrlList = [
+        variant['poster1']!.text,
+        variant['poster2']!.text,
+        variant['poster3']!.text,
+      ]
+      ..ratings = 0
+      ..ratingCount = 0
+      ..reason = ''
+      ..releaseDate = releaseDateController.text
+      ..releaseTime = ''
+      ..rentlDuration = rentalDurationController.text.isNotEmpty
+          ? rentalDurationController.text
+          : rentlDurationController.text
+      ..totalRevenue = 0
+      ..runtime = (_movieVariantDurations[name] ?? 0).toDouble()
+      ..numberOfAttempt =
+          int.tryParse(numberOfAttemptController.text.trim()) ?? 0
+      ..fullAttempt = int.tryParse(fullAttemptController.text.trim()) ?? 0
+      ..subtitleLanguageList =
+          variant['subtitle']!.text.isEmpty ? [] : [variant['subtitle']!.text]
+      ..sensorCertificate = censorCertificateController.text
+      ..type = typeController.text
+      ..title = titleController.text
+      ..teaserUrl = variant['teaser']!.text
+      ..trailerUrl = variant['trailer']!.text
+      ..uploadDateTime = DateTime.now().toUtc().toIso8601String()
+      ..views = 0;
+  }
+
+  SaveSeriesRequest _buildSeriesVariantRequest({
+    required String name,
+    required Map<String, TextEditingController> variant,
+    required int mediaHouseId,
+  }) {
+    return SaveSeriesRequest()
+      ..id = 0
+      ..ageRating = ageRatingController.text
+      ..aggrementDocument = agreementDocumentUrl
+      ..approvalStatus = derivedApprovalStatus
+      ..approvedDateTime = ''
+      ..audioFormatList = selectedAudioFormat
+      ..availability = Availability()
+      ..castList = castList
+      ..contentUrl = ''
+      ..directorList = directorList
+      ..description = descriptionController.text
+      ..genreList = selectedGeners
+      ..isAggrement = hasUploadedAgreement
+      ..isDownloadable = isDownloadable
+      ..isFeatured = isFeatured
+      ..isPaid = isRegistrationFeePaid
+      ..isReadyForApproval = isReadyForApprovalValue
+      ..registrationFeePaid = registrationFeePaidValue
+      ..registrationFeeDetails = registrationFeeDetailsValue
+      ..languageList = [
+        LanguageList(language: name, fileUrl: ''),
+      ]
+      ..mediaHouseId = mediaHouseId
+      ..price = double.tryParse(priceController.text) ?? 0.0
+      ..posterUrlList = [
+        variant['poster1']!.text,
+        variant['poster2']!.text,
+        variant['poster3']!.text,
+      ]
+      ..ratings = 0
+      ..ratingCount = 0
+      ..reason = ''
+      ..releaseDate = releaseDateController.text
+      ..releaseTime = ''
+      ..rentlDuration = rentalDurationController.text.isNotEmpty
+          ? rentalDurationController.text
+          : rentlDurationController.text
+      ..totalRevenue = 0
+      ..runtime = 0
+      ..numberOfAttempt =
+          int.tryParse(numberOfAttemptController.text.trim()) ?? 0
+      ..fullAttempt = int.tryParse(fullAttemptController.text.trim()) ?? 0
+      ..subtitleLanguageList = []
+      ..sensorCertificate = censorCertificateController.text
+      ..title = titleController.text
+      ..teaserUrl = variant['teaser']!.text
+      ..trailerUrl = variant['trailer']!.text
+      ..type = typeController.text
+      ..uploadDateTime = DateTime.now().toUtc().toIso8601String()
+      ..views = 0;
+  }
+
+  /// The update endpoint (`contentList/update`) takes the content payload
+  /// shape (as Edit Content already sends for series); the only key that
+  /// differs from the create-series payload is the genre list.
+  Map<String, dynamic> _seriesRequestAsContentPayload(SaveSeriesRequest r) {
+    final json = r.toJson();
+    json['genersList'] = json['genreList'];
+    return json;
+  }
+
   Future<Map<String, bool>> uploadMovieVariants(BuildContext context) async {
     if (_isSavingContent) return {};
     _isSavingContent = true;
@@ -5453,6 +6187,7 @@ BODY: $responseBody
             isSuccess: false);
         return {};
       }
+      await _discardRecordsForDeselectedLanguages();
 
       if (hasIncompleteCastDraft) {
         CustomToast.show(
@@ -5495,72 +6230,33 @@ BODY: $responseBody
       for (final language in selectedLanguages) {
         final name = (language.language ?? '').trim();
         if (name.isEmpty) continue;
+        if (_submittedVariantLanguages.contains(name)) {
+          // Saved by an earlier Submit attempt; never create it twice.
+          results[name] = true;
+          continue;
+        }
         final variant = _movieVariantControllers[name];
         if (variant == null) {
           results[name] = false;
           continue;
         }
 
-        final saveContent = SaveContentRequest()
-          ..id = 0
-          ..ageRating = ageRatingController.text
-          ..aggrementDocument = agreementDocumentUrl
-          ..approvalStatus = derivedApprovalStatus
-          ..approvedDateTime = ''
-          ..audioFormatList = selectedAudioFormat
-          ..availability = Availability()
-          ..castList = castList
-          ..contentUrl = variant['movie']!.text
-          ..directorList = directorList
-          ..description = descriptionController.text
-          ..genersList = selectedGeners
-          ..isAggrement = hasUploadedAgreement
-          ..isDownloadable = isDownloadable
-          ..isFeatured = isFeatured
-          ..isPaid = isRegistrationFeePaid
-          ..isReadyForApproval = isReadyForApprovalValue
-          ..registrationFeePaid = registrationFeePaidValue
-          ..registrationFeeDetails = registrationFeeDetailsValue
-          ..languageList = [
-            LanguageList(language: name, fileUrl: language.fileUrl ?? ''),
-          ]
-          ..mediaHouseId = mediaHouse.id!
-          ..price = double.tryParse(priceController.text) ?? 0.0
-          ..posterUrlList = [
-            variant['poster1']!.text,
-            variant['poster2']!.text,
-            variant['poster3']!.text,
-          ]
-          ..ratings = 0
-          ..ratingCount = 0
-          ..reason = ''
-          ..releaseDate = releaseDateController.text
-          ..releaseTime = ''
-          ..rentlDuration = rentalDurationController.text.isNotEmpty
-              ? rentalDurationController.text
-              : rentlDurationController.text
-          ..totalRevenue = 0
-          ..runtime = (_movieVariantDurations[name] ?? 0).toDouble()
-          ..numberOfAttempt =
-              int.tryParse(numberOfAttemptController.text.trim()) ?? 0
-          ..fullAttempt = int.tryParse(fullAttemptController.text.trim()) ?? 0
-          ..subtitleLanguageList =
-              variant['subtitle']!.text.isEmpty ? [] : [variant['subtitle']!.text]
-          ..sensorCertificate = censorCertificateController.text
-          ..type = typeController.text
-          ..title = titleController.text
-          ..teaserUrl = variant['teaser']!.text
-          ..trailerUrl = variant['trailer']!.text
-          ..uploadDateTime = DateTime.now().toUtc().toIso8601String()
-          ..views = 0;
+        final existingId = _variantContentIds[name];
+        final saveContent = _buildMovieVariantRequest(
+          name: name,
+          language: language,
+          variant: variant,
+          mediaHouseId: mediaHouse.id!,
+        )..id = existingId ?? 0;
 
         try {
           final saveStartTime = DateTime.now().toIso8601String();
           final saveStopwatch = Stopwatch()..start();
           debugPrint('''
 [MovieUpload] Final Movie Save
-endpoint: ${ApiConstant.saveVideo}
-method: POST
+endpoint: ${existingId != null ? ApiConstant.editVideoById(existingId) : ApiConstant.saveVideo}
+method: ${existingId != null ? 'PUT' : 'POST'}
+contentId: ${existingId ?? 'new'}
 startTime: $saveStartTime
 title: ${saveContent.title}
 language: $name
@@ -5568,8 +6264,13 @@ teaserUrl: ${saveContent.teaserUrl}
 trailerUrl: ${saveContent.trailerUrl}
 videoUrl: ${variant['movie']?.text ?? ''}''');
 
-          final response = await ApiHelper()
-              .postApiWithBody(ApiConstant.saveVideo, saveContent.toJson());
+          // A record already created for this language during upload is
+          // updated in place instead of creating a duplicate.
+          final response = existingId != null
+              ? await ApiHelper().putApiWithBody(
+                  ApiConstant.editVideoById(existingId), saveContent.toJson())
+              : await ApiHelper()
+                  .postApiWithBody(ApiConstant.saveVideo, saveContent.toJson());
           saveStopwatch.stop();
 
           debugPrint('''
@@ -5582,8 +6283,11 @@ body: ${response.body}''');
           if (response.statusCode == 200) {
             final parsed = AddVideoResponse.fromJson(jsonDecode(response.body));
             var saved = parsed.isSuccess == true;
-            final contentId = parsed.data?.id;
-            if (saved && contentId != null) {
+            final contentId = parsed.data?.id ?? existingId;
+            if (saved && contentId != null && contentId > 0) {
+              // The record now exists: a retried Submit must update it, not
+              // create a second one.
+              _variantContentIds[name] = contentId;
               saved = await _saveCastAndCrewPayloadsForContent(
                 contentId: contentId,
                 casts: castPayloads,
@@ -5592,6 +6296,7 @@ body: ${response.body}''');
             } else if (saved) {
               saved = false;
             }
+            if (saved) _submittedVariantLanguages.add(name);
             results[name] = saved;
           } else {
             results[name] = false;
@@ -5625,6 +6330,7 @@ body: ${response.body}''');
             isSuccess: false);
         return {};
       }
+      await _discardRecordsForDeselectedLanguages();
 
       if (hasIncompleteCastDraft) {
         CustomToast.show(
@@ -5667,74 +6373,41 @@ body: ${response.body}''');
       for (final language in selectedLanguages) {
         final name = (language.language ?? '').trim();
         if (name.isEmpty) continue;
+        if (_submittedVariantLanguages.contains(name)) {
+          // Saved by an earlier Submit attempt; never create it twice.
+          results[name] = true;
+          continue;
+        }
         final variant = _movieVariantControllers[name];
         if (variant == null) {
           results[name] = false;
           continue;
         }
 
-        final saveContent = SaveSeriesRequest()
-          ..id = 0
-          ..ageRating = ageRatingController.text
-          ..aggrementDocument = agreementDocumentUrl
-          ..approvalStatus = derivedApprovalStatus
-          ..approvedDateTime = ''
-          ..audioFormatList = selectedAudioFormat
-          ..availability = Availability()
-          ..castList = castList
-          ..contentUrl = ''
-          ..directorList = directorList
-          ..description = descriptionController.text
-          ..genreList = selectedGeners
-          ..isAggrement = hasUploadedAgreement
-          ..isDownloadable = isDownloadable
-          ..isFeatured = isFeatured
-          ..isPaid = isRegistrationFeePaid
-          ..isReadyForApproval = isReadyForApprovalValue
-          ..registrationFeePaid = registrationFeePaidValue
-          ..registrationFeeDetails = registrationFeeDetailsValue
-          ..languageList = [
-            LanguageList(language: name, fileUrl: ''),
-          ]
-          ..mediaHouseId = mediaHouse.id!
-          ..price = double.tryParse(priceController.text) ?? 0.0
-          ..posterUrlList = [
-            variant['poster1']!.text,
-            variant['poster2']!.text,
-            variant['poster3']!.text,
-          ]
-          ..ratings = 0
-          ..ratingCount = 0
-          ..reason = ''
-          ..releaseDate = releaseDateController.text
-          ..releaseTime = ''
-          ..rentlDuration = rentalDurationController.text.isNotEmpty
-              ? rentalDurationController.text
-              : rentlDurationController.text
-          ..totalRevenue = 0
-          ..runtime = 0
-          ..numberOfAttempt =
-              int.tryParse(numberOfAttemptController.text.trim()) ?? 0
-          ..fullAttempt = int.tryParse(fullAttemptController.text.trim()) ?? 0
-          ..subtitleLanguageList = []
-          ..sensorCertificate = censorCertificateController.text
-          ..title = titleController.text
-          ..teaserUrl = variant['teaser']!.text
-          ..trailerUrl = variant['trailer']!.text
-          ..type = typeController.text
-          ..uploadDateTime = DateTime.now().toUtc().toIso8601String()
-          ..views = 0;
+        final existingId = _variantContentIds[name];
+        final saveContent = _buildSeriesVariantRequest(
+          name: name,
+          variant: variant,
+          mediaHouseId: mediaHouse.id!,
+        )..id = existingId ?? 0;
 
         try {
           final payload = saveContent.toJson();
           debugPrint("Series Payload: ${json.encode(payload)}");
-          final response =
-              await ApiHelper().postApiWithBody(ApiConstant.saveSeries, payload);
+          final response = existingId != null
+              ? await ApiHelper().putApiWithBody(
+                  ApiConstant.editVideoById(existingId),
+                  _seriesRequestAsContentPayload(saveContent))
+              : await ApiHelper()
+                  .postApiWithBody(ApiConstant.saveSeries, payload);
           if (response.statusCode == 200) {
             final parsed = AddVideoResponse.fromJson(jsonDecode(response.body));
             var saved = parsed.isSuccess == true;
-            final contentId = parsed.data?.id;
-            if (saved && contentId != null) {
+            final contentId = parsed.data?.id ?? existingId;
+            if (saved && contentId != null && contentId > 0) {
+              // The record now exists: a retried Submit must update it, not
+              // create a second one.
+              _variantContentIds[name] = contentId;
               saved = await _saveCastAndCrewPayloadsForContent(
                 contentId: contentId,
                 casts: castPayloads,
@@ -5743,6 +6416,7 @@ body: ${response.body}''');
             } else if (saved) {
               saved = false;
             }
+            if (saved) _submittedVariantLanguages.add(name);
             results[name] = saved;
           } else {
             results[name] = false;

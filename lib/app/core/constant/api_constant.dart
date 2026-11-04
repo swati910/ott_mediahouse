@@ -821,4 +821,10 @@ class ApiConstant {
   static String seriesDetails(seriesId) => "${baseUrl}series/$seriesId/details";
   static String getSeriesByMediaHouse(id) =>
       "${baseUrl}api/content/byMediaHouseAndType/pages?mediaHouseId=$id&type=SERIES";
+  static String addEpisode(dynamic seasonId) =>
+      "${baseUrl}series/season/$seasonId/episode/add";
+  static String updateEpisode(dynamic episodeId) =>
+      "${baseUrl}series/episode/$episodeId/update";
+  static String deleteEpisode(dynamic episodeId) =>
+      "${baseUrl}series/episode/$episodeId/delete";
 }

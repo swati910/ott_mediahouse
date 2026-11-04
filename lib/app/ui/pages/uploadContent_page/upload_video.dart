@@ -169,6 +169,8 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
         await MovieDraftService.deleteDraft(provider.activeDraftId!);
       }
       await provider.abortAllActiveMultipartUploads();
+      // Remove the per-language records created for this form's uploads.
+      await provider.discardCreatedVariantContent();
       provider.disposeData();
       if (mounted) {
         Navigator.of(context).pop();
@@ -911,6 +913,15 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
     );
   }
 
+  static String _formatUploadBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  }
+
   Widget _variantUploadTile(
     ThemeData theme,
     VideoProvider provider,
@@ -925,8 +936,12 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
     final isUploading = provider.isMovieVariantUploading(language, field);
     final progress = provider.movieVariantUploadProgress(language, field);
     final isPosterImage = field.startsWith('poster');
+    final localPreview =
+        isPosterImage ? provider.variantLocalPreview(language, field) : null;
     final double containerHeight =
-        (uploaded && isPosterImage) ? 120.0 : 80.0;
+        ((uploaded || localPreview != null) && isPosterImage) ? 120.0 : 80.0;
+    final uploadedBytes = provider.variantUploadedBytes(language, field);
+    final totalBytes = provider.variantTotalBytes(language, field);
 
     final borderColor = uploaded
         ? Colors.green.withValues(alpha: 0.3)
@@ -992,34 +1007,135 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
                     ),
                   ),
 
-                if (uploaded && isPosterImage)
-                  UploadMediaHelpers.buildImagePreview(
-                      imageUrl, label, theme, context)
-                else
-                  Center(
-                    child: isUploading
-                        ? Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              SizedBox(
+                if (isPosterImage && localPreview != null)
+                  Stack(
+                    children: [
+                      // The newly selected poster, shown while it uploads.
+                      Positioned.fill(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.memory(localPreview, fit: BoxFit.cover),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Center(
+                            child: Text(
+                              'Uploading new poster...',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else if (uploaded && isPosterImage)
+                  Stack(
+                    children: [
+                      // Replace uploads into this language's own field (the
+                      // one this preview and the Save payload read).
+                      UploadMediaHelpers.buildImagePreview(
+                        imageUrl,
+                        label,
+                        theme,
+                        context,
+                        isBusy: isUploading,
+                        onReplace: () => provider.pickMovieVariantFile(
+                          context,
+                          language,
+                          field,
+                          isVideo: false,
+                        ),
+                      ),
+                      if (isUploading)
+                        Positioned.fill(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Center(
+                              child: SizedBox(
                                 height: 26,
                                 width: 26,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 3,
-                                  value: progress.clamp(0.0, 1.0),
-                                  color: theme.primaryColor,
+                                  color: Colors.white,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                "Uploading... ${(progress * 100).toInt()}%",
-                                style: TextStyle(
-                                  color: theme.primaryColor,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                    ],
+                  )
+                else
+                  Center(
+                    child: isUploading
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        progress <= 0 && uploadedBytes <= 0
+                                            ? "Preparing upload..."
+                                            : "Uploading $label...",
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: theme.primaryColor,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      "${(progress * 100).toStringAsFixed(0)}%",
+                                      style: TextStyle(
+                                        color: theme.primaryColor,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 6),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: LinearProgressIndicator(
+                                    // Indeterminate until real bytes report.
+                                    value: progress <= 0 && uploadedBytes <= 0
+                                        ? null
+                                        : progress.clamp(0.0, 1.0),
+                                    minHeight: 7,
+                                    color: theme.primaryColor,
+                                    backgroundColor: theme.primaryColor
+                                        .withValues(alpha: 0.15),
+                                  ),
+                                ),
+                                if (totalBytes > 0) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    "${_formatUploadBytes(uploadedBytes)} / ${_formatUploadBytes(totalBytes)}",
+                                    style: TextStyle(
+                                      color: theme.canvasColor
+                                          .withValues(alpha: 0.65),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           )
                         : Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -1128,15 +1244,10 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
                                   onTap: () async {
                                     final confirmed = await UploadMediaHelpers.confirmDeleteMedia(context, label);
                                     if (!confirmed || !mounted) return;
-                                    if (isVideo) {
-                                      await UploadMediaHelpers.deleteMediaByLabel(label, provider, context: context);
-                                      if (!mounted) return;
-                                      provider.clearMovieVariant(language, field);
-                                    } else {
-                                      provider.clearMovieVariant(language, field);
-                                      if (mounted) {
-                                        CustomToast.show(context, "$label removed", isSuccess: true);
-                                      }
+                                    // Removes only this language's file.
+                                    await provider.deleteMovieVariantMedia(language, field);
+                                    if (mounted) {
+                                      CustomToast.show(context, "$language $label removed", isSuccess: true);
                                     }
                                   },
                                   child: Container(
@@ -1164,37 +1275,21 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
             ),
           ),
         ),
-        if (field == 'teaser' && provider.activeTeaserProgressInfo != null &&
-            provider.activeTeaserProgressInfo!.state != MultipartUploadState.idle) ...[
+        if (isVideo &&
+            provider.variantUploadProgressInfo(language, field) != null &&
+            provider.variantUploadProgressInfo(language, field)!.state !=
+                MultipartUploadState.idle) ...[
           const SizedBox(height: 12),
           MultipartUploadProgressWidget(
-            info: provider.activeTeaserProgressInfo!,
-            onPause: () => provider.pauseTeaserMultipartUpload(),
-            onResume: () => provider.resumeTeaserMultipartUpload(),
-            onRetry: () => provider.retryTeaserMultipartUpload(),
-            onAbort: () => provider.abortTeaserMultipartUpload(context: context),
-          ),
-        ],
-        if (field == 'trailer' && provider.activeTrailerProgressInfo != null &&
-            provider.activeTrailerProgressInfo!.state != MultipartUploadState.idle) ...[
-          const SizedBox(height: 12),
-          MultipartUploadProgressWidget(
-            info: provider.activeTrailerProgressInfo!,
-            onPause: () => provider.pauseTrailerMultipartUpload(),
-            onResume: () => provider.resumeTrailerMultipartUpload(),
-            onRetry: () => provider.retryTrailerMultipartUpload(),
-            onAbort: () => provider.abortTrailerMultipartUpload(context: context),
-          ),
-        ],
-        if ((field == 'movie' || field == 'video') && provider.activePrimaryProgressInfo != null &&
-            provider.activePrimaryProgressInfo!.state != MultipartUploadState.idle) ...[
-          const SizedBox(height: 12),
-          MultipartUploadProgressWidget(
-            info: provider.activePrimaryProgressInfo!,
-            onPause: () => provider.pausePrimaryMultipartUpload(),
-            onResume: () => provider.resumePrimaryMultipartUpload(),
-            onRetry: () => provider.retryPrimaryMultipartUpload(),
-            onAbort: () => provider.abortPrimaryMultipartUpload(context: context),
+            info: provider.variantUploadProgressInfo(language, field)!,
+            onPause: () => provider.pauseVariantUpload(language, field),
+            onResume: () => provider.resumeVariantUpload(language, field),
+            onRetry: () => provider.retryVariantUpload(language, field),
+            onAbort: () => provider.abortVariantUpload(
+              language,
+              field,
+              context: context,
+            ),
           ),
         ],
       ],
@@ -2214,12 +2309,8 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
       return false;
     }
 
-    if (_requiresCensorCertificate &&
-        provider.censorCertificateController.text.trim().isEmpty) {
-      CustomToast.show(context, "Please upload censor certificate",
-          isSuccess: false);
-      return false;
-    }
+    // Censor certificate and teaser are optional: they can still be
+    // uploaded, but an empty value never blocks submit.
     final contentLabel = widget.uploadType == UploadContentType.shortFilm
         ? 'short film'
         : _isMovieLike
@@ -2236,13 +2327,11 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
                   'poster 1',
                   'poster 2',
                   'poster 3',
-                  'teaser',
                   'trailer',
                   contentLabel,
                 ]
               : [
                   'poster 1',
-                  'teaser',
                   'trailer',
                 ],
         );
@@ -2256,9 +2345,6 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
         if (variant['poster3']!.text.trim().isEmpty) {
           missingFiles.add('poster 3');
         }
-        if (variant['teaser']!.text.trim().isEmpty) {
-          missingFiles.add('teaser');
-        }
         if (variant['trailer']!.text.trim().isEmpty) {
           missingFiles.add('trailer');
         }
@@ -2270,6 +2356,21 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
         CustomToast.show(
           context,
           "Please upload ${missingFiles.join(', ')} for $name",
+          isSuccess: false,
+        );
+        return false;
+      }
+      // A running upload (e.g. a replacement) has no final URL yet; submitting
+      // now would save the previous file's URL.
+      final uploadingFiles = [
+        for (final field in const ['trailer', 'teaser', 'movie'])
+          if (provider.isMovieVariantUploading(name, field))
+            field == 'movie' ? contentLabel : field,
+      ];
+      if (uploadingFiles.isNotEmpty) {
+        CustomToast.show(
+          context,
+          "Please wait for the ${uploadingFiles.join(', ')} upload to finish for $name",
           isSuccess: false,
         );
         return false;

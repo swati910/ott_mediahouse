@@ -22,7 +22,15 @@ class VideoUploadResponse {
   factory VideoUploadResponse.fromJson(Map<String, dynamic> json) =>
       VideoUploadResponse(
         message: json["message"],
-        data: json["data"] == null ? null : Data.fromJson(json["data"]),
+        data: json["data"] != null
+            ? Data.fromJson(json["data"])
+            : ((json["fullUrl"] != null ||
+                    json["videoUrl"] != null ||
+                    json["fileUrl"] != null ||
+                    json["url"] != null ||
+                    json["trailerUrl"] != null)
+                ? Data.fromJson(json)
+                : null),
         statusCode: json["statusCode"],
         total: json["total"],
         totalViews: json["totalViews"],
@@ -71,7 +79,9 @@ class Data {
         fullUrl: json["fullUrl"] ??
             json["videoUrl"] ??
             json["fileUrl"] ??
-            json["url"],
+            json["url"] ??
+            json["s3Url"] ??
+            json["trailerUrl"],
         width: json["width"],
         format: json["format"],
         status: json["status"],

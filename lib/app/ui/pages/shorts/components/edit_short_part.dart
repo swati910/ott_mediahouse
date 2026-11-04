@@ -15,6 +15,7 @@ import '../../../../core/utils/image_validation_service.dart';
 import '../../../../provider/shorts_provider.dart';
 import '../../../../widget/show_toast.dart';
 import '../../../widget/multipart_upload_progress_widget.dart';
+import '../../../../core/utils/upload_file_name.dart';
 
 class EditShortPartDialog extends StatefulWidget {
   final int shortId;
@@ -40,7 +41,8 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
   String? uploadedImageUrl;
   late String _initialTitle;
   late String _initialVideoUrl;
-  late String _initialThumbnail;
+  /// Thumbnail the part was opened with; null when the part has none.
+  String? _initialThumbnail;
   late bool _initialFreePreview;
   late String _intialCoin;
 
@@ -53,17 +55,23 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
     videoUrlCtrl = TextEditingController(text: widget.part.videoUrl ?? "");
 
     isFreePreview = widget.part.isFreePreview ?? false;
-    uploadedImageUrl = widget.part.thumbnail;
+    // Parts may have no thumbnail (null or empty): treat both as "none" so
+    // the dialog shows the upload placeholder instead of crashing.
+    final thumbnail = widget.part.thumbnail?.trim();
+    uploadedImageUrl =
+        (thumbnail == null || thumbnail.isEmpty) ? null : thumbnail;
 
     _initialTitle = titleCtrl.text;
     _initialVideoUrl = videoUrlCtrl.text;
-    _initialThumbnail = uploadedImageUrl!;
+    _initialThumbnail = uploadedImageUrl;
     _initialFreePreview = isFreePreview;
     //  _intialCoin = coinUrlCtrl.text;
 
     /// ✅ LISTEN FOR VIDEO UPLOAD RESULT
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final provider = context.read<ShortProvider>();
+      // Don't show an error left over from another part's upload.
+      provider.clearVideoUploadError();
 
       provider.movieUrlController.addListener(() {
         final url = provider.movieUrlController.text;
@@ -208,7 +216,7 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
             _actionRow(
               onReplace: provider.isMovieUploading
                   ? () {}
-                  : () => provider.uploadVideo(false),
+                  : () => _pickPartVideo(provider),
               onRemove: () {
                 setState(() {
                   videoUrlCtrl.clear();
@@ -221,7 +229,28 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
           else ...[
             _uploadButton(
               label: "Upload Video",
-              onTap: () => provider.uploadVideo(false),
+              onTap: () => _pickPartVideo(provider),
+            ),
+          ],
+          if (!provider.isMovieUploading &&
+              provider.videoUploadError != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.error_outline, color: Colors.red, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    "${provider.videoUploadError} The previous video was kept.",
+                    style: const TextStyle(color: Colors.red, fontSize: 12),
+                  ),
+                ),
+                if (provider.canRetryVideoUpload)
+                  TextButton(
+                    onPressed: () => _retryPartVideo(provider),
+                    child: const Text("Retry"),
+                  ),
+              ],
             ),
           ],
           if (provider.getPartProgressInfo('part_${widget.part.partId}') !=
@@ -244,12 +273,42 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
     );
   }
 
+  Future<void> _pickPartVideo(ShortProvider provider) async {
+    if (provider.isMovieUploading) return;
+    _handleVideoResult(await provider.uploadVideo(false));
+  }
+
+  Future<void> _retryPartVideo(ShortProvider provider) async {
+    if (provider.isMovieUploading) return;
+    _handleVideoResult(await provider.retryVideoUpload());
+  }
+
+  void _handleVideoResult(PartVideoUploadResult result) {
+    if (!mounted || result.isCancelled) return;
+    if (result.isSuccess) {
+      setState(() => videoUrlCtrl.text = result.url!);
+      CustomToast.show(
+        context,
+        "Video uploaded. Click Save to apply it.",
+        isSuccess: true,
+      );
+    } else {
+      CustomToast.show(
+        context,
+        "${result.errorMessage ?? 'Video upload failed.'} "
+        "The previous video was kept.",
+        isSuccess: false,
+      );
+    }
+  }
+
   // ===============================================================
   // THUMBNAIL CARD (CREATE-LIKE)
   // ===============================================================
 
   Widget _thumbnailCard() {
-    final hasThumb = uploadedImageUrl != null;
+    final thumbnailUrl = uploadedImageUrl;
+    final hasThumb = thumbnailUrl != null && thumbnailUrl.isNotEmpty;
 
     return _uploadCard(
       title: "Thumbnail",
@@ -260,14 +319,23 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Image.network(
-                    uploadedImageUrl!,
+                    thumbnailUrl,
                     height: 120,
                     fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox(
+                      height: 120,
+                      child: Center(child: Icon(Icons.broken_image_outlined)),
+                    ),
                   ),
                 ),
+                if (_isThumbnailUploading) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(value: uploadProgress.clamp(0.0, 1.0)),
+                ],
                 const SizedBox(height: 12),
                 _actionRow(
                   onReplace: () async {
+                    if (_isThumbnailUploading) return;
                     await pickImage(setState);
                   },
                   onRemove: () {
@@ -438,7 +506,11 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
       //  "coins": coinUrlCtrl.text.trim(),
       "id": widget.part.partId,
       "isFreePreview": isFreePreview,
-      "thumbnail": uploadedImageUrl,
+      // Unchanged "no thumbnail" keeps the part's original value (null or
+      // empty); otherwise the current (new, kept or removed) thumbnail.
+      "thumbnail": (uploadedImageUrl == null && _initialThumbnail == null)
+          ? widget.part.thumbnail
+          : uploadedImageUrl,
       "title": titleCtrl.text.trim(),
       "videoUrl": videoUrlCtrl.text.trim(),
     };
@@ -460,6 +532,7 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
   io.File? imageFile;
   html.File? webFile;
   double uploadProgress = 0;
+  bool _isThumbnailUploading = false;
 
   Future<void> uploadImage(StateSetter setState) async {
     debugPrint(" uploade image url : ${ApiConstant.uploadContentImg}");
@@ -483,7 +556,7 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
           http.MultipartFile.fromBytes(
             'file',
             bytes,
-            filename: webFile!.name,
+            filename: uniqueUploadFileName(webFile!.name),
           ),
         );
       } else if (!kIsWeb && imageFile != null) {
@@ -494,37 +567,70 @@ class _EditShortPartDialogState extends State<EditShortPartDialog> {
           http.MultipartFile.fromBytes(
             'file',
             bytes,
-            filename: imageFile!.path.split('/').last,
+            filename: uniqueUploadFileName(imageFile!.path.split('/').last),
           ),
         );
       } else {
         return;
       }
 
-      setState(() => uploadProgress = 0.3);
+      setState(() {
+        _isThumbnailUploading = true;
+        uploadProgress = 0.3;
+      });
 
       final response = await request.send();
       final responseBody = await response.stream.bytesToString();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception("Upload failed (${response.statusCode})");
+      }
 
       final decoded = jsonDecode(responseBody);
       final res = ContentImageUploadResponse.fromJson(decoded);
+      final newUrl = res.data?.fileUrl?.trim();
 
-      uploadedImageUrl = res.data?.fileUrl;
-
-      if (uploadedImageUrl == null || uploadedImageUrl!.isEmpty) {
+      // Only replace the shown/saved thumbnail once a valid URL is returned;
+      // on any failure the previous thumbnail stays.
+      if (newUrl == null || newUrl.isEmpty) {
         throw Exception("Thumbnail URL not received");
       }
+      final previousUrl = uploadedImageUrl;
+      uploadedImageUrl = newUrl;
+      // Never show a cached copy of the replaced image.
+      if (previousUrl != null && previousUrl.isNotEmpty) {
+        NetworkImage(previousUrl).evict();
+      }
+      NetworkImage(newUrl).evict();
 
       debugPrint("✅ Thumbnail uploaded: $uploadedImageUrl");
 
       setState(() => uploadProgress = 1);
+      if (mounted) {
+        CustomToast.show(
+          context,
+          "Thumbnail uploaded. Click Save to apply it.",
+          isSuccess: true,
+        );
+      }
     } catch (e) {
       uploadProgress = 0;
       debugPrint("❌ Upload error: $e");
+      if (mounted) {
+        CustomToast.show(
+          context,
+          "Unable to upload the thumbnail. The previous thumbnail was kept.",
+          isSuccess: false,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isThumbnailUploading = false);
+      }
     }
   }
 
   Future<void> pickImage(StateSetter setState) async {
+    if (_isThumbnailUploading) return;
     if (kIsWeb) {
       final input = html.FileUploadInputElement()..accept = 'image/*';
       input.click();

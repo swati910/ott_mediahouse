@@ -11,7 +11,10 @@ import '../../../../../domain/entities/cast_crew_model.dart';
 import '../../../../provider/series_provider.dart';
 import '../../../../provider/themeProvider.dart';
 import '../../../../widget/show_toast.dart';
+import '../../../../core/upload/s3_multipart_upload_service.dart';
+import '../../../widget/multipart_upload_progress_widget.dart';
 import '../../movie details page/component/actionButtonWidget.dart';
+import '../../uploadContent_page/component/upload_media_helpers.dart';
 import 'create_episode.dart';
 import 'edit_episode_dialog.dart';
 import 'edit_season_dialog.dart';
@@ -298,6 +301,8 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
       );
     }
 
+    final seriesProvider = context.watch<SeriesProvider>();
+
     return ListView.separated(
       itemCount: episodes.length,
       separatorBuilder: (_, __) => const SizedBox(height: 12),
@@ -306,20 +311,47 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
         final views = ep.viewCount ?? 0;
         final amount = ep.amount ?? widget.seasonBundle.season.amount ?? 0;
         final revenue = views * amount;
+        final taskId = 'episode_${ep.id}';
+        final progressInfo = seriesProvider.getEpisodeProgressInfo(taskId);
+        final isUploading = seriesProvider.isEpisodeUploading(taskId);
+        final hasVideo = (ep.videoUrl ?? '').trim().isNotEmpty;
+
+        String statusLabel;
+        Color statusColor;
+        IconData statusIcon;
+
+        if (progressInfo != null && progressInfo.state == MultipartUploadState.uploading) {
+          statusLabel = "Uploading ${progressInfo.percentage.toInt()}%";
+          statusColor = Colors.blue;
+          statusIcon = Icons.cloud_upload_outlined;
+        } else if (progressInfo != null && progressInfo.state == MultipartUploadState.initiating) {
+          statusLabel = "Upload Initiated";
+          statusColor = Colors.blue;
+          statusIcon = Icons.hourglass_top_outlined;
+        } else if (progressInfo != null && progressInfo.state == MultipartUploadState.completing) {
+          statusLabel = "Completing";
+          statusColor = Colors.cyan;
+          statusIcon = Icons.sync;
+        } else if (progressInfo != null && progressInfo.state == MultipartUploadState.paused) {
+          statusLabel = "Paused";
+          statusColor = Colors.amber;
+          statusIcon = Icons.pause_circle_outline;
+        } else if (progressInfo != null && progressInfo.state == MultipartUploadState.failed) {
+          statusLabel = "Failed";
+          statusColor = Colors.redAccent;
+          statusIcon = Icons.error_outline;
+        } else if (hasVideo) {
+          statusLabel = "Uploaded";
+          statusColor = Colors.green;
+          statusIcon = Icons.check_circle_outline;
+        } else {
+          statusLabel = "Not Uploaded";
+          statusColor = Colors.orange;
+          statusIcon = Icons.cloud_off_outlined;
+        }
 
         return InkWell(
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => SecureContentPage(
-                  contentId: ep.id?.toString() ?? '',
-                  contentUrl: ep.videoUrl ?? '',
-                  contentType: secureContentType(null, episode: true),
-                ),
-              ),
-            );
-          },
+          onTap: () => _viewEpisode(context, ep),
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -328,161 +360,319 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
               border:
                   Border.all(color: theme.dividerColor.withValues(alpha: 0.35)),
             ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < 760;
-                final poster = ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: SizedBox(
-                    height: 80,
-                    width: 124,
-                    child: (ep.posterUrl ?? '').trim().isNotEmpty
-                        ? Image.network(
-                            ep.posterUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
-                                _posterFallback(80, 124),
-                          )
-                        : _posterFallback(80, 124),
-                  ),
-                );
-
-                final titleSection = Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            height: 30,
-                            width: 30,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: theme.primaryColor,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Text(
-                              "E${ep.episodeNumber ?? '-'}",
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              (ep.title ?? '').trim().isEmpty
-                                   ? "Untitled Episode"
-                                  : ep.title!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: theme.canvasColor,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final compact = constraints.maxWidth < 760;
+                    final poster = ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        height: 80,
+                        width: 124,
+                        child: (ep.posterUrl ?? '').trim().isNotEmpty
+                            ? Image.network(
+                                ep.posterUrl!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    _posterFallback(80, 124),
+                              )
+                            : _posterFallback(80, 124),
                       ),
-                      if ((ep.description ?? '').trim().isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          ep.description!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: theme.canvasColor.withValues(alpha: 0.75),
-                            height: 1.35,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _metaChip(
-                            theme,
-                            Icons.currency_rupee_rounded,
-                            "Price ${formatCurrency(amount, symbol: 'Rs ')}",
-                          ),
-                          _metaChip(
-                            theme,
-                            Icons.trending_up_rounded,
-                            "Revenue ${formatCurrency(revenue, symbol: 'Rs ')}",
-                          ),
-                          _metaChip(theme, Icons.timer_outlined,
-                              "${ep.runtime ?? 0} min"),
-                          _metaChip(
-                              theme, Icons.visibility_outlined, "$views views"),
-                          _metaChip(theme, Icons.favorite_border, "0 likes"),
-                          _metaChip(
-                              theme, Icons.comment_outlined, "0 comments"),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
+                    );
 
-                final actions = Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: "Edit Episode",
-                      icon:
-                          Icon(Icons.edit_outlined, color: theme.primaryColor),
-                      onPressed: ep.id == null
-                          ? null
-                          : () => _editEpisode(context, ep),
-                    ),
-                    IconButton(
-                      tooltip: "Delete Episode",
-                      icon: const Icon(Icons.delete_outline,
-                          color: Colors.redAccent),
-                      onPressed: _isSeasonPublished || ep.id == null
-                          ? null
-                          : () => _deleteEpisode(context, ep.id!),
-                    ),
-                  ],
-                );
-
-                if (compact) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    final titleSection = Expanded(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          poster,
-                          const SizedBox(width: 10),
-                          titleSection,
+                          Row(
+                            children: [
+                              Container(
+                                height: 30,
+                                width: 30,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: theme.primaryColor,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  "E${ep.episodeNumber ?? '-'}",
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  (ep.title ?? '').trim().isEmpty
+                                      ? "Untitled Episode"
+                                      : ep.title!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: theme.canvasColor,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if ((ep.description ?? '').trim().isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              ep.description!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: theme.canvasColor.withValues(alpha: 0.75),
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _metaChip(
+                                theme,
+                                statusIcon,
+                                statusLabel,
+                                color: statusColor,
+                              ),
+                              _metaChip(
+                                theme,
+                                Icons.currency_rupee_rounded,
+                                "Price ${formatCurrency(amount, symbol: 'Rs ')}",
+                              ),
+                              _metaChip(
+                                theme,
+                                Icons.trending_up_rounded,
+                                "Revenue ${formatCurrency(revenue, symbol: 'Rs ')}",
+                              ),
+                              _metaChip(theme, Icons.timer_outlined,
+                                  "${ep.runtime ?? 0} min"),
+                              _metaChip(
+                                  theme, Icons.visibility_outlined, "$views views"),
+                            ],
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Align(alignment: Alignment.centerRight, child: actions),
-                    ],
-                  );
-                }
+                    );
 
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    poster,
-                    const SizedBox(width: 12),
-                    titleSection,
-                    const SizedBox(width: 4),
-                    actions,
-                  ],
-                );
-              },
+                    final actions = Wrap(
+                      spacing: 2,
+                      runSpacing: 2,
+                      children: [
+                        IconButton(
+                          tooltip: "View Episode",
+                          icon: Icon(
+                            Icons.play_circle_outline,
+                            color: hasVideo ? Colors.green : Colors.grey,
+                          ),
+                          onPressed: () => _viewEpisode(context, ep),
+                        ),
+                        IconButton(
+                          tooltip: hasVideo ? "Replace Video" : "Upload Video",
+                          icon: Icon(
+                            hasVideo ? Icons.swap_horiz : Icons.upload_file,
+                            color: theme.primaryColor,
+                          ),
+                          onPressed: isUploading
+                              ? null
+                              : () => _uploadOrReplaceVideo(context, ep),
+                        ),
+                        if (hasVideo)
+                          IconButton(
+                            tooltip: "Delete Video Media",
+                            icon: const Icon(Icons.videocam_off_outlined,
+                                color: Colors.orangeAccent),
+                            onPressed: isUploading
+                                ? null
+                                : () => _deleteEpisodeVideoMedia(context, ep),
+                          ),
+                        IconButton(
+                          tooltip: "Edit Episode",
+                          icon: Icon(Icons.edit_outlined,
+                              color: theme.primaryColor),
+                          onPressed: ep.id == null
+                              ? null
+                              : () => _editEpisode(context, ep),
+                        ),
+                        IconButton(
+                          tooltip: "Delete Episode",
+                          icon: const Icon(Icons.delete_outline,
+                              color: Colors.redAccent),
+                          onPressed: _isSeasonPublished || ep.id == null
+                              ? null
+                              : () => _deleteEpisode(context, ep.id!),
+                        ),
+                      ],
+                    );
+
+                    if (compact) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              poster,
+                              const SizedBox(width: 10),
+                              titleSection,
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Align(
+                              alignment: Alignment.centerRight, child: actions),
+                        ],
+                      );
+                    }
+
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        poster,
+                        const SizedBox(width: 12),
+                        titleSection,
+                        const SizedBox(width: 4),
+                        actions,
+                      ],
+                    );
+                  },
+                ),
+                if (progressInfo != null &&
+                    progressInfo.state != MultipartUploadState.idle) ...[
+                  const SizedBox(height: 10),
+                  MultipartUploadProgressWidget(
+                    info: progressInfo,
+                    onPause: () =>
+                        seriesProvider.pauseEpisodeMultipartUpload(taskId),
+                    onResume: () =>
+                        seriesProvider.resumeEpisodeMultipartUpload(taskId),
+                    onRetry: () =>
+                        seriesProvider.retryEpisodeMultipartUpload(taskId),
+                    onAbort: () => seriesProvider.abortEpisodeMultipartUpload(
+                      taskId,
+                      context: context,
+                      clearDraft: true,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         );
       },
     );
+  }
+
+  void _showNotification(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  void _viewEpisode(BuildContext context, Episode ep) {
+    final url = (ep.videoUrl ?? '').trim();
+    if (url.isEmpty) {
+      _showNotification("No video uploaded for this episode");
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SecureContentPage(
+          contentId: ep.id?.toString() ?? '',
+          contentUrl: url,
+          contentType: secureContentType(null, episode: true),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _uploadOrReplaceVideo(BuildContext context, Episode ep) async {
+    final seasonId = widget.seasonBundle.season.id;
+    if (seasonId == null || ep.id == null) return;
+    final provider = Provider.of<SeriesProvider>(context, listen: false);
+    final taskId = 'episode_${ep.id}';
+    final contentId = '${ep.id}';
+
+    await provider.pickAndUploadEpisodeVideo(
+      context,
+      taskId: taskId,
+      contentId: contentId,
+      onCompleted: (finalUrl, duration) async {
+        final body = <String, dynamic>{
+          "amount": ep.amount ?? widget.seasonBundle.season.amount ?? 0,
+          "title": ep.title ?? "Episode ${ep.episodeNumber}",
+          "description": ep.description ?? "",
+          "episodeNumber": ep.episodeNumber ?? 1,
+          "partName": ep.partName ?? ep.title ?? "Episode ${ep.episodeNumber}",
+          "free": ep.free ?? false,
+          "posterUrl": ep.posterUrl ?? "",
+          "videoUrl": finalUrl,
+          "releaseDate":
+              ep.releaseDate ?? DateTime.now().toUtc().toIso8601String(),
+          "runtime": duration > 0 ? duration : (ep.runtime ?? 0),
+        };
+        final res = await provider.updateEpisodeApiResponse(
+          body,
+          seasonId,
+          ep.id!,
+          seriesId: widget.seriesId,
+        );
+        if (res != null && (res.statusCode == 200 || res.statusCode == 201)) {
+          if (!mounted) return;
+          setState(() {
+            ep.videoUrl = finalUrl;
+            if (duration > 0) ep.runtime = duration;
+            ep.uploadStatus = 'Uploaded';
+          });
+          _showNotification("Episode video updated successfully");
+        } else {
+          if (!mounted) return;
+          _showNotification("Failed to update episode with new video URL");
+        }
+      },
+    );
+  }
+
+  Future<void> _deleteEpisodeVideoMedia(
+      BuildContext context, Episode ep) async {
+    final seasonId = widget.seasonBundle.season.id;
+    if (seasonId == null || ep.id == null) return;
+
+    final confirmed = await UploadMediaHelpers.confirmDeleteMedia(
+      context,
+      "Episode Video",
+    );
+    if (!confirmed || !mounted) return;
+
+    final provider = Provider.of<SeriesProvider>(context, listen: false);
+    final success = await provider.deleteEpisodeMediaApi(
+      seasonId,
+      ep.id!,
+      seriesId: widget.seriesId,
+    );
+
+    if (success) {
+      if (!mounted) return;
+      setState(() {
+        ep.videoUrl = '';
+        ep.uploadStatus = 'Not Uploaded';
+      });
+      _showNotification("Episode video removed successfully");
+    } else {
+      if (!mounted) return;
+      _showNotification("Failed to remove episode video");
+    }
   }
 
   Widget _castCrewList(ThemeData theme, List<CastCrewItem> members) {
@@ -640,23 +830,29 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
     );
   }
 
-  Widget _metaChip(ThemeData theme, IconData icon, String text) {
+  Widget _metaChip(ThemeData theme, IconData icon, String text, {Color? color}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor.withValues(alpha: 0.4),
+        color: color != null
+            ? color.withValues(alpha: 0.12)
+            : theme.scaffoldBackgroundColor.withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: theme.dividerColor.withValues(alpha: 0.35)),
+        border: Border.all(
+          color: color != null
+              ? color.withValues(alpha: 0.4)
+              : theme.dividerColor.withValues(alpha: 0.35),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: theme.primaryColor),
+          Icon(icon, size: 13, color: color ?? theme.primaryColor),
           const SizedBox(width: 5),
           Text(
             text,
             style: TextStyle(
-              color: theme.canvasColor,
+              color: color ?? theme.canvasColor,
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
             ),

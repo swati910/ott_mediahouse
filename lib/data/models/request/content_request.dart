@@ -99,7 +99,7 @@ class SaveContentRequest {
     audioFormatList: json["audioFormatList"] == null ? [] : List<String>.from(json["audioFormatList"]!.map((x) => x)),
     availability: json["availability"] == null ? null : Availability.fromJson(json["availability"]),
     castList: json["castList"] == null ? [] : List<String>.from(json["castList"]!.map((x) => x)),
-    contentUrl: json["contentUrl"],
+    contentUrl: json["contentUrl"] ?? json["contentURL"] ?? json["videoUrl"] ?? json["video_url"],
     description: json["description"],
     directorList: json["directorList"] == null ? [] : List<String>.from(json["directorList"]!.map((x) => x)),
     genersList: json["genersList"] == null ? [] : List<String>.from(json["genersList"]!.map((x) => x)),
@@ -115,7 +115,13 @@ class SaveContentRequest {
         : List<LanguageList>.from(
             json["languageList"]!.map((x) => LanguageList.fromJson(x))),
     mediaHouseId: json["mediaHouseId"],
-    posterUrlList: json["posterUrlList"] == null ? [] : List<String>.from(json["posterUrlList"]!.map((x) => x)),
+    posterUrlList: json["posterUrlList"] == null
+        ? ((json["posterUrl"] != null && json["posterUrl"].toString().isNotEmpty)
+            ? [json["posterUrl"].toString()]
+            : (json["poster"] != null && json["poster"].toString().isNotEmpty
+                ? [json["poster"].toString()]
+                : []))
+        : List<String>.from(json["posterUrlList"]!.map((x) => x.toString())),
     price: json["price"],
     ratingCount: json["ratingCount"],
     ratings: json["ratings"],
@@ -126,12 +132,12 @@ class SaveContentRequest {
     runtime: json["runtime"],
     numberOfAttempt: json["numberOfAttempt"],
     fullAttempt: json["fullAttempt"],
-    sensorCertificate: json["sensorCertificate"],
+    sensorCertificate: json["sensorCertificate"] ?? json["sensor_certificate"] ?? json["censorCertificate"],
     subtitleLanguageList: json["subtitleLanguageList"] == null ? [] : List<String>.from(json["subtitleLanguageList"]!.map((x) => x)),
     title: json["title"],
     totalRevenue: json["totalRevenue"],
-    teaserUrl: json["teaserUrl"],
-    trailerUrl: json["trailerUrl"],
+    teaserUrl: json["teaserUrl"] ?? json["teaserURL"] ?? json["teaser_url"],
+    trailerUrl: json["trailerUrl"] ?? json["trailerURL"] ?? json["trailer_url"],
     type: json["type"],
     uploadDateTime: json["uploadDateTime"],
     views: json["views"],
@@ -147,6 +153,7 @@ class SaveContentRequest {
     "availability": availability?.toJson(),
     "castList": castList == null ? [] : List<dynamic>.from(castList!.map((x) => x)),
     "contentUrl": contentUrl,
+    "contentURL": contentUrl,
     "description": description,
     "directorList": directorList == null ? [] : List<dynamic>.from(directorList!.map((x) => x)),
     "genersList": genersList == null ? [] : List<dynamic>.from(genersList!.map((x) => x)),
@@ -177,7 +184,9 @@ class SaveContentRequest {
     "title": title,
     "totalRevenue": totalRevenue,
     "teaserUrl": teaserUrl,
+    "teaserURL": teaserUrl,
     "trailerUrl": trailerUrl,
+    "trailerURL": trailerUrl,
     "type": type,
     "uploadDateTime": uploadDateTime,
     "views": views,

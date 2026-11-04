@@ -131,13 +131,19 @@ class Content {
     mediaHouseGrossRevenue: _asDouble(json["mediaHouseGrossRevenue"]),
     mediaHouseNetRevenue: _asDouble(json["mediaHouseNetRevenue"]),
     ageRating: json["ageRating"],
-    posterUrlList: json["posterUrlList"] == null ? [] : List<String>.from(json["posterUrlList"]!.map((x) => x)),
-    teaserUrl: json["teaserUrl"],
-    trailerUrl: json["trailerUrl"],
-    contentUrl: json["contentUrl"],
+    posterUrlList: json["posterUrlList"] == null
+        ? ((json["posterUrl"] != null && json["posterUrl"].toString().isNotEmpty)
+            ? [json["posterUrl"].toString()]
+            : (json["poster"] != null && json["poster"].toString().isNotEmpty
+                ? [json["poster"].toString()]
+                : []))
+        : List<String>.from(json["posterUrlList"]!.map((x) => x.toString())),
+    teaserUrl: json["teaserUrl"] ?? json["teaserURL"] ?? json["teaser_url"],
+    trailerUrl: json["trailerUrl"] ?? json["trailerURL"] ?? json["trailer_url"],
+    contentUrl: json["contentUrl"] ?? json["contentURL"] ?? json["videoUrl"] ?? json["video_url"],
     approvalStatus: json["approvalStatus"],
     type: json["type"],
-    sensorCertificate: json["sensorCertificate"],
+    sensorCertificate: json["sensorCertificate"] ?? json["sensor_certificate"] ?? json["censorCertificate"],
     isPaid: json["isPaid"],
     isAggrement: json["isAggrement"],
     aggrementDocument: json["aggrementDocument"],
@@ -187,8 +193,11 @@ class Content {
     "ageRating": ageRating,
     "posterUrlList": posterUrlList == null ? [] : List<dynamic>.from(posterUrlList!.map((x) => x)),
     "teaserUrl": teaserUrl,
+    "teaserURL": teaserUrl,
     "trailerUrl": trailerUrl,
+    "trailerURL": trailerUrl,
     "contentUrl": contentUrl,
+    "contentURL": contentUrl,
     "approvalStatus": approvalStatus,
     "type": type,
     "sensorCertificate": sensorCertificate,

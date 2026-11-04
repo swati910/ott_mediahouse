@@ -12,6 +12,7 @@ import '../../../../provider/shorts_provider.dart';
 import 'create_short_parts_page.dart';
 import 'edit_short_master_page.dart';
 import 'edit_short_part.dart';
+import '../../../widget/content_details_kit.dart';
 
 class ShortMasterPage extends StatefulWidget {
   final int shortId;
@@ -103,249 +104,216 @@ class _ShortMasterPageState extends State<ShortMasterPage> {
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         backgroundColor: theme.primaryColor,
+        iconTheme: const IconThemeData(color: Colors.white),
         title: Text(
           short.data!.title ?? "",
-          style: TextStyle(color: theme.canvasColor),
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         centerTitle: true,
         actions: [
           IconButton(
             tooltip: "Edit Short",
-            icon: Icon(Icons.edit, color: theme.primaryColor),
+            icon: const Icon(Icons.edit, color: Colors.white),
             onPressed: () {
               _editShort(context, short.data!);
             },
           ),
           IconButton(
             tooltip: "Delete Short",
-            icon: const Icon(Icons.delete_outline, color: Colors.red),
+            icon: const Icon(Icons.delete_outline, color: Colors.white),
             onPressed: () => _confirmDelete(context, short.data!.id!),
           ),
         ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // -----------------------------------------------------------------
-            // MASTER DETAILS
-            // -----------------------------------------------------------------
-            Row(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1360),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: Image.network(
-                    short.data!.poster ?? "",
-                    height: 180,
-                    width: 130,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: Image.asset(ImageConstant.coin),
-                          ),
-                          Text(
-                            " ${short.data!.coinsPerPart ?? 0} / part",
-                            style: TextStyle(
-                              color: theme.canvasColor,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        short.data!.title ?? "",
-                        style: TextStyle(
-                          color: theme.canvasColor,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                // -----------------------------------------------------------------
+                // MASTER DETAILS
+                // -----------------------------------------------------------------
+                ContentDetailsHero(
+                  theme: theme,
+                  backdropUrl: short.data!.poster,
+                  posterFlex: 3,
+                  infoFlex: 8,
+                  narrowPosterMaxWidth: 240,
+                  poster: AspectRatio(
+                    aspectRatio: 2 / 3,
+                    child: Image.network(
+                      short.data!.poster ?? "",
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: theme.cardColor,
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.smart_display_outlined,
+                          size: 44,
+                          color: theme.canvasColor.withValues(alpha: 0.5),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        "Creator: ${short.data!.creatorName}",
-                        style: TextStyle(
-                            color: theme.canvasColor.withOpacity(0.7)),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "Category: ${short.data!.category}",
-                        style: TextStyle(
-                            color: theme.canvasColor.withOpacity(0.7)),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "Rental Duration: ${short.data!.rentlDuration?.trim().isNotEmpty == true ? short.data!.rentlDuration : 'N/A'}",
-                        style: TextStyle(
-                            color: theme.canvasColor.withOpacity(0.7)),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "Languages: ${languages.isNotEmpty ? languages : 'N/A'}",
-                        style: TextStyle(
-                            color: theme.canvasColor.withOpacity(0.7)),
-                      ),
-                      const SizedBox(height: 10),
-                      if (short.data!.isTrending!)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: theme.primaryColor,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            "TRENDING",
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 10),
-                      Text(
-                        short.data!.description ?? "",
-                        style: TextStyle(
-                            color: theme.canvasColor.withOpacity(0.7)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 22),
-
-            // -----------------------------------------------------------------
-            // STATS
-            // -----------------------------------------------------------------
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: theme.cardColor.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: theme.canvasColor.withOpacity(0.1)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _buildInfoTile(
-                      "Total Parts", short.data!.totalParts.toString(), theme),
-                  _buildInfoTile(
-                      "Views", short.data!.viewCount.toString(), theme),
-                  _buildInfoTile(
-                      "Likes", short.data!.likeCount.toString(), theme),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 32),
-
-            // -----------------------------------------------------------------
-            // SHORT PARTS
-            // -----------------------------------------------------------------
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  "Short Videos",
-                  style: TextStyle(
-                    color: theme.canvasColor,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text(
-                    createdPartCount >= short.data!.totalParts!
-                        ? "All Parts Added"
-                        : "Add Parts",
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: createdPartCount >= short.data!.totalParts!
-                        ? Colors.grey
-                        : theme.primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
                     ),
-                    elevation: 4,
                   ),
-                  onPressed: createdPartCount >= short.data!.totalParts!
+                  badges: [
+                    const HeroPill("MINI SERIES", icon: Icons.smart_display_outlined),
+                    if (short.data!.isTrending == true ||
+                        short.data!.trending == true)
+                      HeroPill(
+                        "TRENDING",
+                        icon: Icons.local_fire_department,
+                        color: theme.primaryColor,
+                      ),
+                    if (detailsText(short.data!.category) != null)
+                      HeroPill(short.data!.category!.trim(),
+                          icon: Icons.category_outlined),
+                  ],
+                  title: short.data!.title ?? "",
+                  subtitle: detailsText(short.data!.creatorName) == null
                       ? null
-                      : () async {
-                          final result = await showDialog<bool>(
-                            context: context,
-                            barrierDismissible: false,
-                            builder: (_) => Dialog(
-                              backgroundColor: Colors.transparent,
-                              insetPadding: const EdgeInsets.all(24),
-                              child: Center(
-                                child: CreateShortPartsDialog(
-                                  shortId: short.data!.id ?? 0,
-                                  totalParts: short.data!.totalParts ?? 0,
-                                  existingPartCount:
-                                      short.data!.parts?.length ?? 0,
-                                  masterTitle: short.data!.title ?? '',
-                                  masterDescription:
-                                      short.data!.description ?? '',
-                                  defaultCoins: short.data!.coinsPerPart ?? 0,
-                                ),
-                              ),
-                            ),
-                          );
+                      : "Creator: ${short.data!.creatorName}",
+                  meta: [
+                    HeroMeta(
+                      "${short.data!.coinsPerPart ?? 0} / part",
+                      leading: Image.asset(ImageConstant.coin),
+                    ),
+                    HeroMeta(
+                      "Rental Duration: ${short.data!.rentlDuration?.trim().isNotEmpty == true ? short.data!.rentlDuration : 'N/A'}",
+                      icon: Icons.timelapse,
+                    ),
+                    HeroMeta(
+                      "Languages: ${languages.isNotEmpty ? languages : 'N/A'}",
+                      icon: Icons.translate,
+                    ),
+                  ],
+                  genres: detailsList(short.data!.tags),
+                  description: detailsText(short.data!.description) == null
+                      ? null
+                      : Text(short.data!.description!.trim()),
+                ),
 
-                          if (result == true && mounted) {
-                            await _fetchDetail(short.data!.id ?? 0);
-                          }
-                        },
+                const SizedBox(height: 16),
+
+                // -----------------------------------------------------------------
+                // STATS
+                // -----------------------------------------------------------------
+                DetailsStatGrid(
+                  theme: theme,
+                  stats: [
+                    DetailsStat(Icons.video_library_outlined, "Total Parts",
+                        short.data!.totalParts.toString()),
+                    DetailsStat(Icons.playlist_add_check, "Parts Created",
+                        "$createdPartCount"),
+                    DetailsStat(Icons.visibility_outlined, "Views",
+                        short.data!.viewCount.toString()),
+                    DetailsStat(Icons.favorite_border, "Likes",
+                        short.data!.likeCount.toString()),
+                  ],
+                ),
+
+                const SizedBox(height: 16),
+
+                // -----------------------------------------------------------------
+                // SHORT PARTS
+                // -----------------------------------------------------------------
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: DetailsHeading(
+                        theme: theme,
+                        title: "Short Videos",
+                        icon: Icons.video_collection_outlined,
+                        subtitle: "$createdPartCount of ${short.data!.totalParts ?? 0} parts added",
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text(
+                        createdPartCount >= short.data!.totalParts!
+                            ? "All Parts Added"
+                            : "Add Parts",
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: createdPartCount >= short.data!.totalParts!
+                            ? Colors.grey
+                            : theme.primaryColor,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        elevation: 4,
+                      ),
+                      onPressed: createdPartCount >= short.data!.totalParts!
+                          ? null
+                          : () async {
+                              final result = await showDialog<bool>(
+                                context: context,
+                                barrierDismissible: false,
+                                builder: (_) => Dialog(
+                                  backgroundColor: Colors.transparent,
+                                  insetPadding: const EdgeInsets.all(24),
+                                  child: Center(
+                                    child: CreateShortPartsDialog(
+                                      shortId: short.data!.id ?? 0,
+                                      totalParts: short.data!.totalParts ?? 0,
+                                      existingPartCount:
+                                          short.data!.parts?.length ?? 0,
+                                      masterTitle: short.data!.title ?? '',
+                                      masterDescription:
+                                          short.data!.description ?? '',
+                                      defaultCoins: short.data!.coinsPerPart ?? 0,
+                                    ),
+                                  ),
+                                ),
+                              );
+
+                              if (result == true && mounted) {
+                                await _fetchDetail(short.data!.id ?? 0);
+                              }
+                            },
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: short.data!.parts!.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                    mainAxisExtent: tileHeight,
+                  ),
+                  itemBuilder: (_, index) {
+                    final part = short.data!.parts?[index];
+                    return _buildPartTile(theme,
+                        partNumber: part!.partNumber.toString(),
+                        thumbnailUrl: part.thumbnail ?? "",
+                        isFreePreview: part.isFreePreview!,
+                        hasVideo: part.videoUrl!.isNotEmpty,
+                        videoUrl: part.videoUrl ?? '',
+                        views: part.views ?? 0,
+                        likes: part.likes ?? 0,
+                        partId: part.partId,
+                        part: part);
+                  },
                 ),
               ],
             ),
-
-            const SizedBox(height: 14),
-
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: short.data!.parts!.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 14,
-                mainAxisExtent: tileHeight,
-              ),
-              itemBuilder: (_, index) {
-                final part = short.data!.parts?[index];
-                return _buildPartTile(theme,
-                    partNumber: part!.partNumber.toString(),
-                    thumbnailUrl: part.thumbnail ?? "",
-                    isFreePreview: part.isFreePreview!,
-                    hasVideo: part.videoUrl!.isNotEmpty,
-                    videoUrl: part.videoUrl ?? '',
-                    views: part.views ?? 0,
-                    likes: part.likes ?? 0,
-                    partId: part.partId,
-                    part: part);
-              },
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -354,29 +322,6 @@ class _ShortMasterPageState extends State<ShortMasterPage> {
   // ==========================================================================
   // WIDGETS
   // ==========================================================================
-
-  Widget _buildInfoTile(String title, String value, ThemeData theme) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            color: theme.canvasColor,
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          title,
-          style: TextStyle(
-            color: theme.canvasColor.withOpacity(0.7),
-            fontSize: 12,
-          ),
-        ),
-      ],
-    );
-  }
 
   Widget _buildPartTile(
     ThemeData theme, {

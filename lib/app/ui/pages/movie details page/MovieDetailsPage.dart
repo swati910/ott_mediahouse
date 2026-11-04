@@ -22,6 +22,7 @@ import 'component/pending_agreement_tab.dart';
 import 'component/content_revenue_breakdown_tab.dart';
 import 'component/purchased_users_tab.dart';
 import 'component/audience_analytics_tab.dart';
+import '../../widget/content_details_kit.dart';
 
 class MovieDetailsPage extends StatefulWidget {
   final int movieId;
@@ -274,98 +275,56 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     required bool isDesktop,
     required bool isTablet,
   }) {
-    final info = _heroInfoCard(context, movie, provider);
-    final poster = _heroPosterCard(movie);
-
-    if (isDesktop) {
-      return _surfaceCard(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 5, child: poster),
-            const SizedBox(width: 16),
-            Expanded(flex: 7, child: info),
-          ],
-        ),
-      );
-    }
-
-    return Column(
-      children: [
-        if (!isTablet) poster,
-        if (!isTablet) const SizedBox(height: 12),
-        if (isTablet)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 6, child: info),
-              const SizedBox(width: 12),
-              Expanded(flex: 4, child: poster),
-            ],
-          )
-        else
-          info,
-      ],
+    final theme = Provider.of<ThemeProvider>(context).getTheme;
+    final languageNames = detailsList(
+      (movie.languageList ?? const []).map((e) => e.language),
     );
-  }
-
-  Widget _heroInfoCard(
-    BuildContext context,
-    Content movie,
-    VideoProvider provider,
-  ) {
-    final selectedThemeData = Provider.of<ThemeProvider>(context).getTheme;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _statusPill(_displayValue(movie.approvalStatus)),
-              _metaPill(Icons.category_outlined,
-                  ContentTypeValue.displayLabel(movie.type)),
-              _metaPill(Icons.schedule, _displayValue(movie.runtime)),
-              _metaPill(Icons.currency_rupee, _formatPrice(movie.price)),
-              _metaPill(Icons.shopping_cart_outlined,
-                  '${_compactNum(movie.totalPurchase ?? 0)} Purchases'),
-              _metaPill(Icons.workspace_premium_outlined,
-                  _displayValue(movie.ageRating)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            _displayValue(movie.title),
-            style: TextStyle(
-              color: selectedThemeData.canvasColor,
-              fontSize: 31,
-              fontWeight: FontWeight.w800,
-              height: 1.1,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _heroMetaLine(movie),
-            style: TextStyle(
-              color: selectedThemeData.canvasColor,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _displayValue(movie.description),
-            style: TextStyle(
-              color: selectedThemeData.canvasColor,
-              fontSize: 14,
-              height: 1.45,
-            ),
-          ),
-          const SizedBox(height: 16),
-          _adminActionsRow(context, movie, provider),
-        ],
-      ),
+    final description = detailsText(movie.description);
+    final rating = movie.ratings;
+    return ContentDetailsHero(
+      theme: theme,
+      backdropUrl: _moviePoster(movie),
+      poster: _heroPosterCard(movie),
+      posterFlex: 5,
+      infoFlex: 6,
+      badges: [
+        _statusPill(_displayValue(movie.approvalStatus)),
+        HeroPill(
+          ContentTypeValue.displayLabel(movie.type).toUpperCase(),
+          icon: Icons.local_movies_outlined,
+        ),
+        if (detailsText(movie.ageRating) != null)
+          HeroPill(movie.ageRating!.trim(),
+              icon: Icons.workspace_premium_outlined),
+        if (movie.isFeatured == true)
+          const HeroPill('FEATURED', icon: Icons.auto_awesome),
+      ],
+      title: _displayValue(movie.title),
+      subtitle: detailsText(movie.mediaHouseName),
+      meta: [
+        HeroMeta(detailsText(movie.releaseDate), icon: Icons.event_outlined),
+        HeroMeta(detailsText(movie.runtime), icon: Icons.schedule),
+        HeroMeta(
+          movie.price == null ? null : _formatPrice(movie.price),
+          icon: Icons.currency_rupee,
+        ),
+        HeroMeta('${_compactNum(movie.totalPurchase ?? 0)} Purchases',
+            icon: Icons.shopping_cart_outlined),
+        HeroMeta(
+          rating == null || rating <= 0
+              ? null
+              : '${rating.toStringAsFixed(1)}'
+                  '${(movie.ratingCount ?? 0) > 0 ? ' (${_compactNum(movie.ratingCount)})' : ''}',
+          icon: Icons.star_rounded,
+        ),
+        HeroMeta(
+          languageNames.isEmpty ? null : languageNames.join(', '),
+          icon: Icons.translate,
+        ),
+      ],
+      genres: movie.genreList ?? const [],
+      description: description == null ? null : Text(description),
+      actions: _adminActionsRow(context, movie, provider),
     );
   }
 
@@ -376,89 +335,68 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
         .toList();
     _schedulePosterAutoSlideConfig(posters.length);
 
-    return Container(
-      padding: const EdgeInsets.all(10),
-      child: Column(
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (posters.isNotEmpty)
-                    PageView.builder(
-                      controller: _posterPageController,
-                      itemCount: posters.length,
-                      onPageChanged: (index) {
-                        if (!mounted) return;
-                        setState(() => _currentPosterIndex = index);
-                      },
-                      itemBuilder: (context, index) {
-                        return Image.network(
-                          posters[index],
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _posterFallback(),
-                          loadingBuilder: (context, child, progress) {
-                            if (progress == null) return child;
-                            return _posterFallback();
-                          },
-                        );
-                      },
-                    )
-                  else
-                    _posterFallback(),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.65),
-                        ],
-                      ),
-                    ),
+          if (posters.isNotEmpty)
+            PageView.builder(
+              controller: _posterPageController,
+              itemCount: posters.length,
+              onPageChanged: (index) {
+                if (!mounted) return;
+                setState(() => _currentPosterIndex = index);
+              },
+              itemBuilder: (context, index) {
+                return Image.network(
+                  posters[index],
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => _posterFallback(),
+                  loadingBuilder: (context, child, progress) {
+                    if (progress == null) return child;
+                    return _posterFallback();
+                  },
+                );
+              },
+            )
+          else
+            _posterFallback(),
+          if (posters.length > 1)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.only(top: 18, bottom: 10),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.55),
+                    ],
                   ),
-                  Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 10,
-                    child: Text(
-                      _displayValue(movie.title),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(posters.length, (index) {
+                    final isActive = index == _currentPosterIndex;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      height: 6,
+                      width: isActive ? 18 : 6,
+                      decoration: BoxDecoration(
+                        color: isActive ? Colors.white : Colors.white38,
+                        borderRadius: BorderRadius.circular(8),
                       ),
-                    ),
-                  ),
-                ],
+                    );
+                  }),
+                ),
               ),
             ),
-          ),
-          if (posters.length > 1) ...[
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(posters.length, (index) {
-                final isActive = index == _currentPosterIndex;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  height: 6,
-                  width: isActive ? 18 : 6,
-                  decoration: BoxDecoration(
-                    color: isActive ? Colors.white : Colors.white38,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                );
-              }),
-            ),
-          ],
         ],
       ),
     );
@@ -488,31 +426,47 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     return _surfaceCard(
       padding: const EdgeInsets.all(8),
       child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
+        spacing: 6,
+        runSpacing: 6,
         children: tabs.map((entry) {
           final label = entry.$1;
           final index = entry.$2;
           final selected = _selectedTab == index;
           return InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(30),
             onTap: () => setState(() => _selectedTab = index),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(30),
                 color: selected
                     ? selectedThemeData.primaryColor
-                    : selectedThemeData.splashColor,
+                    : Colors.transparent,
+                border: Border.all(
+                  color: selected
+                      ? selectedThemeData.primaryColor
+                      : selectedThemeData.canvasColor.withValues(alpha: 0.14),
+                ),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: selectedThemeData.primaryColor
+                              .withValues(alpha: 0.35),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
               child: Text(
                 label,
                 style: TextStyle(
                   color: selected
-                      ? Colors.white.withValues(alpha: 1)
-                      : Colors.black.withValues(alpha: 1),
+                      ? Colors.white
+                      : selectedThemeData.canvasColor.withValues(alpha: 0.8),
                   fontWeight: FontWeight.w700,
+                  fontSize: 13,
                 ),
               ),
             ),
@@ -645,12 +599,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Trailers & Streams',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
-                  ),
+                DetailsHeading(
+                  theme: Provider.of<ThemeProvider>(context).getTheme,
+                  title: 'Trailers & Streams',
+                  icon: Icons.ondemand_video_outlined,
                 ),
                 const SizedBox(height: 12),
                 LayoutBuilder(
@@ -879,13 +831,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Analytics Snapshot',
-          style: TextStyle(
-            color: selectedThemeData.primaryColor,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
+        DetailsHeading(
+          theme: selectedThemeData,
+          title: 'Analytics Snapshot',
+          icon: Icons.insights_outlined,
         ),
         const SizedBox(height: 10),
         Wrap(
@@ -934,13 +883,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Review Status',
-          style: TextStyle(
-            color: selectedThemeData.primaryColor,
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
-          ),
+        DetailsHeading(
+          theme: selectedThemeData,
+          title: 'Review Status',
+          icon: Icons.hourglass_top_outlined,
         ),
         const SizedBox(height: 10),
         Container(
@@ -967,8 +913,8 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                   ? 'This content is waiting for signed agreement submission and onboarding charges before admin approval.'
                   : 'This content is pending for approval.')
               : 'Review Note: $reason',
-          style: const TextStyle(
-            color: Colors.white70,
+          style: TextStyle(
+            color: selectedThemeData.canvasColor.withValues(alpha: 0.75),
             fontSize: 13,
             height: 1.35,
           ),
@@ -985,12 +931,11 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Cast And Crew',
-              style: TextStyle(
-                color: selectedThemeData.primaryColor,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
+            Expanded(
+              child: DetailsHeading(
+                theme: selectedThemeData,
+                title: 'Cast And Crew',
+                icon: Icons.groups_2_outlined,
               ),
             ),
             ElevatedButton.icon(
@@ -1033,7 +978,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
               context,
               MaterialPageRoute(
                 builder: (context) =>
-                    TrailerPage(trailerUrl: movie.trailerUrl ?? ''),
+                    TrailerPage(
+                      trailerUrl: movie.trailerUrl ?? '',
+                      showBackButton: true,
+                    ),
               ),
             );
           },
@@ -1049,7 +997,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                 context,
                 MaterialPageRoute(
                   builder: (context) =>
-                      TrailerPage(trailerUrl: movie.teaserUrl!),
+                      TrailerPage(
+                        trailerUrl: movie.teaserUrl!,
+                        showBackButton: true,
+                      ),
                 ),
               );
             },
@@ -1137,126 +1088,238 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
   }
 
   Widget _detailsSection(Content movie, ThemeData selectedThemeData) {
-    final languageNames = (movie.languageList ?? [])
-        .map((e) => e.language)
-        .whereType<String>()
-        .where((e) => e.trim().isNotEmpty)
-        .toList();
+    final theme = selectedThemeData;
+    final languageNames = detailsList(
+      (movie.languageList ?? const []).map((e) => e.language),
+    );
+    final directors = detailsList(movie.directorList);
+    final cast = detailsList(movie.castList);
+    String? money(dynamic v) => v == null ? null : _formatPrice(v);
+    String? percent(dynamic v) {
+      final t = detailsText(v);
+      return t == null ? null : '$t%';
+    }
 
-    return _surfaceCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Movie Details',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: selectedThemeData.primaryColor,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _statusInfoBanner(movie),
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Table(
-              columnWidths: const {
-                0: FlexColumnWidth(2),
-                1: FlexColumnWidth(4),
-              },
-              border: const TableBorder(
-                horizontalInside: BorderSide(color: Colors.white24, width: 0.5),
+    final isShortFilm = ContentTypeValue.isShortFilm(movie.type);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _statusInfoBanner(movie),
+        DetailsSection(
+          theme: theme,
+          title: isShortFilm ? 'Short Film Details' : 'Movie Details',
+          icon: Icons.info_outline,
+          child: DetailsInfoGrid(
+            theme: theme,
+            fields: [
+              DetailsField('Title', detailsText(movie.title),
+                  icon: Icons.title),
+              DetailsField(
+                  'Content Type', ContentTypeValue.displayLabel(movie.type),
+                  icon: Icons.local_movies_outlined),
+              DetailsField('Approval Status', detailsText(movie.approvalStatus),
+                  icon: Icons.verified_user_outlined),
+              DetailsField('Release Date', detailsText(movie.releaseDate),
+                  icon: Icons.event_outlined),
+              DetailsField('Runtime', detailsText(movie.runtime),
+                  icon: Icons.schedule),
+              DetailsField('Age Rating', detailsText(movie.ageRating),
+                  icon: Icons.workspace_premium_outlined),
+              DetailsField(
+                'Rating',
+                movie.ratings == null ? null : '${movie.ratings} *',
+                icon: Icons.star_outline,
               ),
+              DetailsField('Rating Count', detailsText(movie.ratingCount),
+                  icon: Icons.reviews_outlined),
+              DetailsField(
+                  'Production House', detailsText(movie.mediaHouseName),
+                  icon: Icons.business_outlined),
+              DetailsField('Edit Request Reason', detailsText(movie.reason),
+                  icon: Icons.edit_note_outlined),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        DetailsSection(
+          theme: theme,
+          title: 'Genres, Languages & Formats',
+          icon: Icons.translate,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DetailsChipGroup(
+                  theme: theme,
+                  label: 'Genres',
+                  values: movie.genreList ?? const [],
+                  icon: Icons.category_outlined),
+              DetailsChipGroup(
+                  theme: theme,
+                  label: 'Languages',
+                  values: languageNames,
+                  icon: Icons.translate),
+              DetailsChipGroup(
+                  theme: theme,
+                  label: 'Audio Formats',
+                  values: movie.audioFormatList ?? const [],
+                  icon: Icons.graphic_eq),
+              DetailsChipGroup(
+                  theme: theme,
+                  label: 'Subtitles',
+                  values: movie.subtitleLanguageList ?? const [],
+                  icon: Icons.subtitles_outlined),
+              if (detailsList(movie.genreList).isEmpty &&
+                  languageNames.isEmpty &&
+                  detailsList(movie.audioFormatList).isEmpty &&
+                  detailsList(movie.subtitleLanguageList).isEmpty)
+                Text(
+                  'No genres, languages or formats added yet.',
+                  style: TextStyle(
+                      color: theme.canvasColor.withValues(alpha: 0.6)),
+                ),
+            ],
+          ),
+        ),
+        if (directors.isNotEmpty || cast.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          DetailsSection(
+            theme: theme,
+            title: 'Directors & Cast',
+            icon: Icons.movie_creation_outlined,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _tableRow('Title', _displayValue(movie.title)),
-                _tableRow(
-                    'Content Type', ContentTypeValue.displayLabel(movie.type)),
-                _tableRow(
-                    'Approval Status', _displayValue(movie.approvalStatus)),
-                _tableRow('Active', _boolLabel(movie.active)),
-                _tableRow('Featured', _boolLabel(movie.isFeatured)),
-                _tableRow('Downloadable', _boolLabel(movie.isDownloadable)),
-                _tableRow('Edit Request Reason', movie.reason ?? 'N/A'),
-                _tableRow(
-                  'Director',
-                  movie.directorList?.isNotEmpty == true
-                      ? movie.directorList!.first
-                      : 'Unknown',
-                ),
-                _tableRow(
-                  'Cast',
-                  movie.castList?.isNotEmpty == true
-                      ? movie.castList!.join(', ')
-                      : 'N/A',
-                ),
-                _tableRow(
-                  'Genres',
-                  movie.genreList?.isNotEmpty == true
-                      ? movie.genreList!.join(', ')
-                      : 'N/A',
-                ),
-                _tableRow('Runtime', _displayValue(movie.runtime)),
-                _tableRow('Release Date', _displayValue(movie.releaseDate)),
-                _tableRow(
-                  'Languages',
-                  languageNames.isNotEmpty ? languageNames.join(', ') : 'N/A',
-                ),
-                _tableRow('Rating', '${movie.ratings ?? 0} *'),
-                _tableRow('Rating Count', _displayValue(movie.ratingCount)),
-                _tableRow(
-                    'Audio Formats', (movie.audioFormatList ?? []).join(', ')),
-                _tableRow(
-                  'Subtitles',
-                  (movie.subtitleLanguageList ?? []).join(', '),
-                ),
-                _tableRow('Age Rating', movie.ageRating ?? 'N/A'),
-                _tableRow(
-                    'Production House', _displayValue(movie.mediaHouseName)),
-                _tableRow('Price', _formatPrice(movie.price)),
-                _tableRow(
-                    'Total Purchases', _compactNum(movie.totalPurchase ?? 0)),
-                _tableRow(
-                    'Rental Duration', _displayValue(movie.rentlDuration)),
-                _tableRow(
-                    'No. of Attempts', _displayValue(movie.numberOfAttempt)),
-                _tableRow(
-                  'Registration Fee Paid',
-                  _displayValue(movie.registrationFeePaid),
-                ),
-                _tableRow(
-                  'Registration Fee Details',
-                  _displayValue(movie.registrationFeeDetails),
-                ),
-                _tableRow(
-                  'Regions',
-                  (movie.availability?.regions ?? []).isNotEmpty
-                      ? movie.availability!.regions!.join(', ')
-                      : 'N/A',
-                ),
-                _tableRow(
-                  'Platforms',
-                  (movie.availability?.platforms ?? []).isNotEmpty
-                      ? movie.availability!.platforms!.join(', ')
-                      : 'N/A',
-                ),
-                _tableRow('Uploaded On', _formatEpoch(movie.uploadDateTime)),
-                _tableRow('Approved On', _formatEpoch(movie.approvedDateTime)),
-                _tableRow(
-                  'Platform Percentage',
-                  _displayValue(movie.adminIncentivePecentage),
-                ),
-                _tableRow(
-                  'MediaHouse Percentage',
-                  _displayValue(movie.mediaHouseIncentivePecentage),
-                ),
+                DetailsChipGroup(
+                    theme: theme,
+                    label: directors.length > 1 ? 'Directors' : 'Director',
+                    values: directors,
+                    icon: Icons.videocam_outlined),
+                DetailsChipGroup(
+                    theme: theme,
+                    label: 'Cast',
+                    values: cast,
+                    icon: Icons.person_outline),
               ],
             ),
           ),
         ],
-      ),
+        const SizedBox(height: 14),
+        DetailsSection(
+          theme: theme,
+          title: 'Pricing & Access',
+          icon: Icons.sell_outlined,
+          child: DetailsInfoGrid(
+            theme: theme,
+            fields: [
+              DetailsField('Price', money(movie.price),
+                  icon: Icons.currency_rupee),
+              DetailsField('Rental Duration', detailsText(movie.rentlDuration),
+                  icon: Icons.timelapse),
+              DetailsField(
+                  'Total Purchases', _compactNum(movie.totalPurchase ?? 0),
+                  icon: Icons.shopping_cart_outlined),
+              DetailsField('Total Revenue', money(movie.totalRevenue),
+                  icon: Icons.account_balance_wallet_outlined),
+              DetailsField(
+                  'No. of Attempts', detailsText(movie.numberOfAttempt),
+                  icon: Icons.replay),
+              DetailsField('Full Attempts', detailsText(movie.fullAttempt),
+                  icon: Icons.repeat),
+              DetailsField('Paid', detailsBool(movie.isPaid),
+                  icon: Icons.paid_outlined),
+              DetailsField('Downloadable', detailsBool(movie.isDownloadable),
+                  icon: Icons.download_outlined),
+              DetailsField('Featured', detailsBool(movie.isFeatured),
+                  icon: Icons.auto_awesome_outlined),
+              DetailsField('Active', detailsBool(movie.active),
+                  icon: Icons.toggle_on_outlined),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        DetailsSection(
+          theme: theme,
+          title: 'Revenue Share & Registration',
+          icon: Icons.pie_chart_outline,
+          child: DetailsInfoGrid(
+            theme: theme,
+            emptyText: 'No revenue share or registration details yet.',
+            fields: [
+              DetailsField('Platform Percentage',
+                  percent(movie.adminIncentivePecentage),
+                  icon: Icons.account_balance_outlined),
+              DetailsField('MediaHouse Percentage',
+                  percent(movie.mediaHouseIncentivePecentage),
+                  icon: Icons.business_center_outlined),
+              DetailsField('Media House Revenue',
+                  money(movie.mediaHouseRevenue),
+                  icon: Icons.payments_outlined),
+              DetailsField('Media House Gross Revenue',
+                  money(movie.mediaHouseGrossRevenue),
+                  icon: Icons.trending_up),
+              DetailsField('Media House Net Revenue',
+                  money(movie.mediaHouseNetRevenue),
+                  icon: Icons.savings_outlined),
+              DetailsField('Registration Fee Paid',
+                  detailsBool(movie.registrationFeePaid),
+                  icon: Icons.receipt_long_outlined),
+              DetailsField('Registration Fee Details',
+                  detailsText(movie.registrationFeeDetails),
+                  icon: Icons.description_outlined),
+              DetailsField('Agreement Signed', detailsBool(movie.isAggrement),
+                  icon: Icons.handshake_outlined),
+            ],
+          ),
+        ),
+        if (detailsList(movie.availability?.regions).isNotEmpty ||
+            detailsList(movie.availability?.platforms).isNotEmpty) ...[
+          const SizedBox(height: 14),
+          DetailsSection(
+            theme: theme,
+            title: 'Availability',
+            icon: Icons.public,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DetailsChipGroup(
+                    theme: theme,
+                    label: 'Regions',
+                    values: movie.availability?.regions ?? const [],
+                    icon: Icons.place_outlined),
+                DetailsChipGroup(
+                    theme: theme,
+                    label: 'Platforms',
+                    values: movie.availability?.platforms ?? const [],
+                    icon: Icons.devices_outlined),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        DetailsSection(
+          theme: theme,
+          title: 'Record',
+          icon: Icons.history,
+          child: DetailsInfoGrid(
+            theme: theme,
+            fields: [
+              DetailsField('Content ID', detailsText(movie.id),
+                  icon: Icons.tag),
+              DetailsField(
+                  'Production House ID', detailsText(movie.mediaHouseId),
+                  icon: Icons.badge_outlined),
+              DetailsField('Uploaded On',
+                  detailsText(_formatEpoch(movie.uploadDateTime)),
+                  icon: Icons.cloud_upload_outlined),
+              DetailsField('Approved On',
+                  detailsText(_formatEpoch(movie.approvedDateTime)),
+                  icon: Icons.task_alt),
+              DetailsField('Views', detailsText(movie.views),
+                  icon: Icons.visibility_outlined),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -1295,13 +1358,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Censor Certificate',
-          style: TextStyle(
-            color: selectedThemeData.primaryColor,
-            fontWeight: FontWeight.w700,
-            fontSize: 16,
-          ),
+        DetailsHeading(
+          theme: selectedThemeData,
+          title: 'Censor Certificate',
+          icon: Icons.verified_outlined,
         ),
         const SizedBox(height: 10),
         if (certUrl != null && certUrl.trim().isNotEmpty)
@@ -2062,18 +2122,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
 
   Widget _surfaceCard({Widget? child, EdgeInsets? padding}) {
     final selectedThemeData = Provider.of<ThemeProvider>(context).getTheme;
-    return Container(
-      width: double.infinity,
-      padding: padding ?? const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [selectedThemeData.cardColor, selectedThemeData.cardColor],
-        ),
-      ),
-      child: child,
+    return DetailsSurface(
+      theme: selectedThemeData,
+      padding: padding ?? const EdgeInsets.all(18),
+      child: child ?? const SizedBox.shrink(),
     );
   }
 
@@ -2114,32 +2166,6 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
           fontWeight: FontWeight.w700,
           fontSize: 11,
         ),
-      ),
-    );
-  }
-
-  Widget _metaPill(IconData icon, String value) {
-    final selectedThemeData = Provider.of<ThemeProvider>(context).getTheme;
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: selectedThemeData.canvasColor),
-          const SizedBox(width: 5),
-          Text(
-            value,
-            style: TextStyle(
-              color: selectedThemeData.canvasColor,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -2190,34 +2216,6 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     );
   }
 
-  TableRow _tableRow(String title, String value) {
-    final selectedThemeData = Provider.of<ThemeProvider>(context).getTheme;
-    return TableRow(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-          child: Text(
-            title,
-            style: TextStyle(
-              fontWeight: FontWeight.w600,
-              color: selectedThemeData.canvasColor,
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-          child: Text(
-            value,
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: selectedThemeData.canvasColor,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   void _confirmDelete(Content movie) {
     final theme = Provider.of<ThemeProvider>(context, listen: false).getTheme;
     showDialog(
@@ -2255,16 +2253,6 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     return '';
   }
 
-  String _heroMetaLine(Content movie) {
-    final release = _displayValue(movie.releaseDate);
-    final runtime = _displayValue(movie.runtime);
-    final rating = _displayValue(movie.ageRating);
-    final genres =
-        (movie.genreList ?? []).where((e) => e.trim().isNotEmpty).join(', ');
-    return [release, runtime, rating, if (genres.isNotEmpty) genres]
-        .join('  •  ');
-  }
-
   String _displayValue(dynamic value) {
     if (value == null) return 'N/A';
     final text = value.toString().trim();
@@ -2275,15 +2263,6 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
   String _formatPrice(dynamic price) {
     if (price == null) return 'N/A';
     return formatCurrency(price, symbol: 'Rs ');
-  }
-
-  String _boolLabel(dynamic value) {
-    if (value == null) return 'N/A';
-    if (value is bool) return value ? 'Yes' : 'No';
-    final text = value.toString().toLowerCase();
-    if (text == 'true' || text == '1' || text == 'yes') return 'Yes';
-    if (text == 'false' || text == '0' || text == 'no') return 'No';
-    return _displayValue(value);
   }
 
   String _formatEpoch(int? epoch) {

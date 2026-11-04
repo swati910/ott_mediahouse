@@ -11,6 +11,7 @@ import '../auth/auth_service.dart';
 import '../constant/api_constant.dart';
 import '../network/api_helper.dart';
 import 'multipart_upload_persistence.dart';
+import '../utils/upload_file_name.dart';
 
 enum MultipartUploadState {
   idle,
@@ -66,6 +67,34 @@ class MultipartProgressInfo {
       remainingSeconds: 0,
       localTaskId: taskId,
       videoUrl: '',
+    );
+  }
+
+  MultipartProgressInfo copyWith({
+    MultipartUploadState? state,
+    double? percentage,
+    int? uploadedBytes,
+    int? totalBytes,
+    int? completedParts,
+    int? totalParts,
+    double? speedBytesPerSec,
+    int? remainingSeconds,
+    String? errorMessage,
+    String? localTaskId,
+    String? videoUrl,
+  }) {
+    return MultipartProgressInfo(
+      state: state ?? this.state,
+      percentage: percentage ?? this.percentage,
+      uploadedBytes: uploadedBytes ?? this.uploadedBytes,
+      totalBytes: totalBytes ?? this.totalBytes,
+      completedParts: completedParts ?? this.completedParts,
+      totalParts: totalParts ?? this.totalParts,
+      speedBytesPerSec: speedBytesPerSec ?? this.speedBytesPerSec,
+      remainingSeconds: remainingSeconds ?? this.remainingSeconds,
+      errorMessage: errorMessage ?? this.errorMessage,
+      localTaskId: localTaskId ?? this.localTaskId,
+      videoUrl: videoUrl ?? this.videoUrl,
     );
   }
 }
@@ -167,6 +196,64 @@ class S3MultipartUploadTask {
     }
     final clean = trimmed.replaceAll('"', '');
     return '"$clean"';
+  }
+
+  /// The playback URL from a multipart complete-upload response: the
+  /// response's `data.videoUrl`, else `data.hlsUrl` (both are the HLS
+  /// playlist the backend publishes for this upload). A response without a
+  /// `data` envelope is read the same way from the top level. The URL is used
+  /// exactly as returned; null when the response carries neither.
+  @visibleForTesting
+  static String? selectPlaybackUrl({
+    required Map<String, dynamic> data,
+    required Map<String, dynamic> body,
+  }) {
+    for (final source in [data, body]) {
+      for (final k in const ['videoUrl', 'hlsUrl']) {
+        final value = source[k]?.toString().trim() ?? '';
+        if (value.isNotEmpty) return value;
+      }
+    }
+    return null;
+  }
+
+  /// Error message when a complete-upload response (HTTP 200/201) still
+  /// reports a failure: `success: false`, or a `status` other than
+  /// `COMPLETED`. Null when the response reports success.
+  @visibleForTesting
+  static String? completionFailureMessage({
+    required Map<String, dynamic> data,
+    required Map<String, dynamic> body,
+  }) {
+    final message = (data['message'] ?? body['message'])?.toString().trim();
+    if (body['success'] == false || data['success'] == false) {
+      return (message != null && message.isNotEmpty)
+          ? message
+          : 'Failed to complete multipart upload.';
+    }
+    final status = data['status']?.toString().trim().toUpperCase();
+    if (status != null && status.isNotEmpty && status != 'COMPLETED') {
+      return 'Upload did not complete (status: $status). Please try again.';
+    }
+    return null;
+  }
+
+  /// Compares the final object size reported by the complete API (when it
+  /// reports one, in bytes) with the original file size. Returns an error
+  /// message on mismatch, null when they match or no size is reported.
+  @visibleForTesting
+  static String? completedSizeMismatch(Map<String, dynamic> data, int fileSize) {
+    if (fileSize <= 0) return null;
+    for (final key in const ['fileSize', 'contentLength', 'sizeInBytes']) {
+      final reported = int.tryParse('${data[key] ?? ''}');
+      if (reported != null && reported > 0) {
+        return reported == fileSize
+            ? null
+            : 'Uploaded file is incomplete or corrupted (expected $fileSize '
+                'bytes, server has $reported). Please upload it again.';
+      }
+    }
+    return null;
   }
 
   static String _sanitizeUrl(String url) {
@@ -292,16 +379,26 @@ activeUploads: ${GlobalS3ConcurrencyLimiter._activeRequests}''');
     ));
   }
 
+  /// The `contentId` to send to the Initialize API, or null to omit it when
+  /// the upload belongs to content that has not been created yet.
+  @visibleForTesting
+  static String? initiateContentId(String cid) {
+    final clean = cid.trim();
+    if (clean.isEmpty || clean == 'null' || clean == 'undefined' ||
+        clean == '0') {
+      return null;
+    }
+    return clean;
+  }
+
   static String? validateFile(html.File? f, String cid) {
     if (f == null) return 'No video file selected.';
     if (f.size <= 0) return 'Selected file is empty (0 bytes).';
     const maxSizeBytes = 500 * 1024 * 1024 * 1024; // 500 GB
     if (f.size > maxSizeBytes) return 'File size exceeds 500 GB limit.';
 
-    final cleanCid = cid.trim();
-    if (cleanCid.isEmpty || cleanCid == 'null' || cleanCid == 'undefined') {
-      return 'Invalid or missing content ID.';
-    }
+    // The content ID is optional: Add Content uploads media before any
+    // content record exists (the record is created by the final Submit).
 
     final ext =
         f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
@@ -339,6 +436,24 @@ activeUploads: ${GlobalS3ConcurrencyLimiter._activeRequests}''');
           targetFile.size != savedSession.fileSize) {
         _setError(
             'Selected file does not match the previous incomplete upload session. Please select the same file.');
+        return;
+      }
+      final targetModified = targetFile.lastModified ?? 0;
+      if (savedSession.lastModified > 0 &&
+          targetModified > 0 &&
+          targetModified != savedSession.lastModified) {
+        // Same name and size but a different file: resuming would keep the
+        // other file's already-uploaded parts and splice them into this one.
+        // Discard that session and upload this file from scratch instead.
+        debugPrint('[Direct S3 Upload] Saved session belongs to a different '
+            'file (lastModified mismatch); starting a fresh upload.');
+        MultipartUploadPersistence.removeSession(localTaskId);
+        await _initiateNewSession(targetFile);
+        if (state == MultipartUploadState.failed ||
+            state == MultipartUploadState.aborted) {
+          return;
+        }
+        await _processUploadLoop(targetFile);
         return;
       }
 
@@ -392,11 +507,18 @@ extension: $ext
 =========================================''');
 
     try {
+      // A per-upload unique name keeps every upload in its own object even if
+      // the backend derives the S3 key from contentId + fileName; a reused
+      // key would overwrite another upload's file and let players replay
+      // cached byte ranges of the previous video under the same URL.
+      final remoteFileName = uniqueUploadFileName(targetFile.name);
       final payload = {
-        'fileName': targetFile.name,
+        'fileName': remoteFileName,
         'contentType': cType,
         'fileSize': targetFile.size,
-        'contentId': contentId.trim(),
+        // Omitted when the content does not exist yet (Add Content).
+        if (initiateContentId(contentId) != null)
+          'contentId': initiateContentId(contentId),
       };
 
       final authHdrs = await AuthService.authHeaders();
@@ -1130,17 +1252,44 @@ body: ${response.body}''');
         return;
       }
 
+      Map<String, dynamic> bodyJson;
+      Map<String, dynamic> data;
       try {
-        final Map<String, dynamic> bodyJson = jsonDecode(response.body);
-        final data = bodyJson['data'] as Map<String, dynamic>? ?? bodyJson;
-        final String? extractedUrl = data['videoUrl']?.toString() ??
-            data['hlsUrl']?.toString() ??
-            bodyJson['videoUrl']?.toString() ??
-            bodyJson['hlsUrl']?.toString();
-        if (extractedUrl != null && extractedUrl.isNotEmpty) {
-          videoUrl = extractedUrl;
-        }
-      } catch (_) {}
+        bodyJson = jsonDecode(response.body) as Map<String, dynamic>;
+        data = bodyJson['data'] as Map<String, dynamic>? ?? bodyJson;
+      } catch (_) {
+        _setError('Upload completed but the server response could not be read.');
+        _completingInProgress = false;
+        return;
+      }
+
+      final failure = completionFailureMessage(data: data, body: bodyJson);
+      if (failure != null) {
+        _setError(failure);
+        _completingInProgress = false;
+        return;
+      }
+
+      final sizeMismatch = completedSizeMismatch(data, fileSize);
+      if (sizeMismatch != null) {
+        // Never report success for a final file that is not this file.
+        videoUrl = '';
+        _setError(sizeMismatch);
+        _completingInProgress = false;
+        return;
+      }
+
+      // Use the exact playback URL the backend returned for this upload;
+      // never derive one from the S3 input key.
+      final playbackUrl = selectPlaybackUrl(data: data, body: bodyJson);
+      if (playbackUrl == null) {
+        videoUrl = '';
+        _setError('Upload completed but the server did not return a '
+            'playback URL. Please contact support or upload again.');
+        _completingInProgress = false;
+        return;
+      }
+      videoUrl = playbackUrl;
 
       state = MultipartUploadState.completed;
       debugPrint('''

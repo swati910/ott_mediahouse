@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io' as io;
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
@@ -69,6 +70,7 @@ class SeriesProvider extends ChangeNotifier {
   double episodeSubtitleUploadProgress = 0.0;
   String? episodeAudioFileName;
   String? episodeSubtitleFileName;
+  String? movieFileName;
 
   bool get isEpisodeAudioUploading => _isEpisodeAudioUploading;
   bool get isEpisodeSubtitleUploading => _isEpisodeSubtitleUploading;
@@ -76,56 +78,171 @@ class SeriesProvider extends ChangeNotifier {
   html.File? episodeSelectedFile;
   final Map<String, S3MultipartUploadTask> _episodeUploadTasks = {};
   final Map<String, MultipartProgressInfo> _episodeUploadProgressInfo = {};
+  final Map<String, html.File> _episodeSelectedFiles = {};
 
   MultipartProgressInfo? getEpisodeProgressInfo(String taskId) =>
       _episodeUploadProgressInfo[taskId];
+
+  Map<String, MultipartProgressInfo> get activeEpisodeProgressInfo =>
+      _episodeUploadProgressInfo;
+
+  void setEpisodeProgressInfo(String taskId, MultipartProgressInfo info) {
+    _episodeUploadProgressInfo[taskId] = info;
+    notifyListeners();
+  }
+
+  bool isEpisodeUploading(String taskId) {
+    final info = _episodeUploadProgressInfo[taskId];
+    if (info == null) return false;
+    return info.state == MultipartUploadState.initiating ||
+        info.state == MultipartUploadState.uploading ||
+        info.state == MultipartUploadState.completing ||
+        info.state == MultipartUploadState.resuming;
+  }
+
+  double getEpisodeUploadProgress(String taskId) {
+    final info = _episodeUploadProgressInfo[taskId];
+    if (info == null) return 0.0;
+    return (info.percentage / 100.0).clamp(0.0, 1.0);
+  }
+
+  html.File? getEpisodeSelectedFile(String taskId) =>
+      _episodeSelectedFiles[taskId] ?? (taskId == 'new_episode' ? episodeSelectedFile : null);
 
   Future<void> startEpisodeMultipartUpload({
     required html.File file,
     required String contentId,
     required String taskId,
+    void Function(String finalUrl, int duration)? onCompleted,
   }) async {
-    episodeSelectedFile = file;
+    final validationError = S3MultipartUploadTask.validateFile(file, contentId);
+    if (validationError != null) {
+      _episodeUploadProgressInfo[taskId] = MultipartProgressInfo(
+        state: MultipartUploadState.failed,
+        percentage: 0.0,
+        uploadedBytes: 0,
+        totalBytes: file.size,
+        completedParts: 0,
+        totalParts: 0,
+        speedBytesPerSec: 0,
+        remainingSeconds: 0,
+        localTaskId: taskId,
+        errorMessage: validationError,
+      );
+      notifyListeners();
+      return;
+    }
 
-    final task = S3MultipartUploadTask(
+    _episodeSelectedFiles[taskId] = file;
+    if (taskId == 'new_episode') {
+      episodeSelectedFile = file;
+      movieFileName = file.name;
+      _isMovieUploading = true;
+      movieUploadProgress = 0.01;
+    }
+    notifyListeners();
+
+    late final S3MultipartUploadTask task;
+    task = S3MultipartUploadTask(
       localTaskId: taskId,
       file: file,
       contentId: contentId,
       onProgress: (info) {
         _episodeUploadProgressInfo[taskId] = info;
+        if (taskId == 'new_episode') {
+          movieUploadProgress = (info.percentage / 100.0).clamp(0.0, 1.0);
+          _isMovieUploading = (info.state == MultipartUploadState.initiating ||
+              info.state == MultipartUploadState.uploading ||
+              info.state == MultipartUploadState.completing ||
+              info.state == MultipartUploadState.resuming);
+        }
+
+        if (info.state == MultipartUploadState.completed) {
+          final finalUrl = (info.videoUrl.isNotEmpty)
+              ? info.videoUrl
+              : (task.videoUrl.isNotEmpty ? task.videoUrl : task.key);
+          if (finalUrl.isNotEmpty) {
+            if (taskId == 'new_episode') {
+              movieUrlController.text = finalUrl;
+              _isMovieUploading = false;
+              movieUploadProgress = 1.0;
+            }
+            onCompleted?.call(finalUrl, episodeVideoRuntime);
+          }
+        }
         notifyListeners();
       },
     );
 
     _episodeUploadTasks[taskId] = task;
+    notifyListeners();
     await task.startOrResume();
   }
 
   void pauseEpisodeMultipartUpload(String taskId) {
     _episodeUploadTasks[taskId]?.pause();
+    final info = _episodeUploadProgressInfo[taskId];
+    if (info != null) {
+      _episodeUploadProgressInfo[taskId] =
+          info.copyWith(state: MultipartUploadState.paused);
+    }
+    notifyListeners();
   }
 
   Future<void> resumeEpisodeMultipartUpload(String taskId, {html.File? file}) async {
+    final info = _episodeUploadProgressInfo[taskId];
+    if (info != null) {
+      _episodeUploadProgressInfo[taskId] =
+          info.copyWith(state: MultipartUploadState.resuming);
+      notifyListeners();
+    }
     final task = _episodeUploadTasks[taskId];
-    final targetFile = file ?? episodeSelectedFile;
+    final targetFile = file ?? _episodeSelectedFiles[taskId] ?? episodeSelectedFile;
     if (task != null && targetFile != null) {
+      task.updateFileHandle(targetFile);
       await task.startOrResume(reselectedFile: targetFile);
     }
   }
 
-  Future<void> retryEpisodeMultipartUpload(String taskId) async {
+  Future<void> retryEpisodeMultipartUpload(String taskId, {html.File? file}) async {
+    final info = _episodeUploadProgressInfo[taskId];
+    if (info != null) {
+      _episodeUploadProgressInfo[taskId] =
+          info.copyWith(state: MultipartUploadState.resuming);
+      notifyListeners();
+    }
     final task = _episodeUploadTasks[taskId];
-    if (task != null && episodeSelectedFile != null) {
-      await task.startOrResume(reselectedFile: episodeSelectedFile);
+    final targetFile = file ?? _episodeSelectedFiles[taskId] ?? episodeSelectedFile;
+    if (task != null && targetFile != null) {
+      task.updateFileHandle(targetFile);
+      await task.startOrResume(reselectedFile: targetFile);
     }
   }
 
-  Future<bool> abortEpisodeMultipartUpload(String taskId, {BuildContext? context}) async {
+  Future<bool> abortEpisodeMultipartUpload(
+    String taskId, {
+    BuildContext? context,
+    bool clearDraft = false,
+  }) async {
     final task = _episodeUploadTasks[taskId];
     final success = (await task?.abort()) ?? true;
     if (success) {
+      final info = _episodeUploadProgressInfo[taskId];
+      if (info != null) {
+        _episodeUploadProgressInfo[taskId] =
+            info.copyWith(state: MultipartUploadState.aborted);
+      }
       _episodeUploadTasks.remove(taskId);
-      _episodeUploadProgressInfo.remove(taskId);
+      _episodeSelectedFiles.remove(taskId);
+      if (taskId == 'new_episode' || clearDraft) {
+        movieUrlController.clear();
+        movieFileName = null;
+        episodeVideoRuntime = 0;
+        episodeSelectedFile = null;
+        movieUploadProgress = 0.0;
+        _isMovieUploading = false;
+        _isUploading = false;
+      }
       notifyListeners();
       if (context != null && context.mounted) {
         CustomToast.show(context, "Upload cancelled successfully.", isSuccess: true);
@@ -137,6 +254,76 @@ class SeriesProvider extends ChangeNotifier {
       }
     }
     return success;
+  }
+
+  Future<void> pickAndUploadEpisodeVideo(
+    BuildContext context, {
+    required String taskId,
+    required String contentId,
+    void Function(String finalUrl, int duration)? onCompleted,
+  }) async {
+    if (kIsWeb) {
+      final uploadInput = html.FileUploadInputElement()..accept = 'video/*';
+      uploadInput.click();
+
+      uploadInput.onChange.listen((event) async {
+        final file = uploadInput.files?.first;
+        if (file == null) return;
+
+        final validationError =
+            S3MultipartUploadTask.validateFile(file, contentId);
+        if (validationError != null) {
+          if (context.mounted) {
+            CustomToast.show(context, validationError, isSuccess: false);
+          }
+          return;
+        }
+
+        movieFileName = file.name;
+        if (taskId == 'new_episode') {
+          episodeSelectedFile = file;
+        }
+        _episodeSelectedFiles[taskId] = file;
+        notifyListeners();
+
+        // Extract duration locally from video metadata on web
+        try {
+          final blobUrl = html.Url.createObjectUrl(file);
+          final video = html.VideoElement()..src = blobUrl;
+          video.onLoadedMetadata.first.then((_) {
+            final dur = video.duration?.round() ?? 0;
+            if (dur > 0) {
+              episodeVideoRuntime = dur;
+              notifyListeners();
+            }
+            html.Url.revokeObjectUrl(blobUrl);
+          });
+        } catch (_) {}
+
+        await startEpisodeMultipartUpload(
+          file: file,
+          contentId: contentId,
+          taskId: taskId,
+          onCompleted: onCompleted,
+        );
+      });
+    } else {
+      try {
+        final picker = ImagePicker();
+        final pickedFile = await picker.pickVideo(source: ImageSource.gallery);
+        if (pickedFile != null) {
+          movieFileName = pickedFile.name;
+          notifyListeners();
+          await uploadVideo(false);
+          if (movieUrlController.text.trim().isNotEmpty) {
+            onCompleted?.call(
+                movieUrlController.text.trim(), episodeVideoRuntime);
+          }
+        }
+      } catch (e) {
+        debugPrint("Error picking video on non-web: $e");
+      }
+    }
   }
 
   SeriesDetailsResponse? _data;
@@ -735,69 +922,29 @@ class SeriesProvider extends ChangeNotifier {
         return;
       }
 
-      episodeSelectedFile = file;
-
-      final xhr = html.HttpRequest();
-      final formData = html.FormData();
-
-      formData.appendBlob('file', file, file.name);
-
-      xhr.upload.onProgress.listen((e) {
-        if (e.lengthComputable == true &&
-            e.loaded != null &&
-            e.total != null &&
-            e.total! > 0) {
-          final progress = e.loaded! / e.total!;
-
-          movieUploadProgress = progress;
-          notifyListeners();
-        }
-      });
-
-      xhr.onLoad.listen((_) {
-        if (_isVideoUploadSuccessStatus(xhr.status)) {
-          final response = json.decode(xhr.responseText!);
-          VideoUploadResponse contentImageUploadResponse =
-              VideoUploadResponse.fromJson(response);
-          final encryptedUrl = contentImageUploadResponse.data?.fullUrl?.trim();
-          if (encryptedUrl == null || encryptedUrl.isEmpty) {
-            _resetVideoUploadState();
-            return;
-          }
-
-          print(encryptedUrl);
-
-          movieUrlController.text = encryptedUrl;
-          episodeVideoRuntime = contentImageUploadResponse.data?.duration ?? 0;
-          //  movieFileName = file.name;
-          movieUploadProgress = 1.0;
-          _isMovieUploading = false;
-          _isUploading = false;
-          notifyListeners();
-          if (!completer.isCompleted) completer.complete();
-        } else {
-          _resetVideoUploadState();
-          if (!completer.isCompleted) completer.complete();
-        }
-      });
-
-      xhr.onError.listen((_) {
-        movieUploadProgress = 0.0;
-        _isMovieUploading = false;
-        _isUploading = false;
-
-        notifyListeners();
+      final seriesId = _data?.series.id;
+      if (seriesId == null || seriesId <= 0) {
+        // Never register an upload under a placeholder/shared content ID.
+        debugPrint('[ContentId] episode upload skipped: no series ID loaded');
+        _resetVideoUploadState();
         if (!completer.isCompleted) completer.complete();
-      });
+        return;
+      }
+      final cId = seriesId.toString();
 
-      xhr.open('POST', ApiConstant.uploadVideoMetadata);
-      final headers = await AuthService.authHeaders(includeJson: false);
-      headers.forEach(xhr.setRequestHeader);
-      xhr.send(formData);
+      final validationError = S3MultipartUploadTask.validateFile(file, cId);
+      if (validationError != null) {
+        _resetVideoUploadState();
+        if (!completer.isCompleted) completer.complete();
+        return;
+      }
 
-      _isMovieUploading = true;
-
-      notifyListeners();
+      await startEpisodeMultipartUpload(
+        file: file,
+        contentId: cId,
+        taskId: 'new_episode',
+      );
+      if (!completer.isCompleted) completer.complete();
     });
     return completer.future;
   }
@@ -1118,6 +1265,10 @@ class SeriesProvider extends ChangeNotifier {
     _isEpisodeSubtitleUploading = false;
     episodeAudioFileName = null;
     episodeSubtitleFileName = null;
+    movieFileName = null;
+    episodeSelectedFile = null;
+    _episodeUploadProgressInfo.remove('new_episode');
+    _episodeSelectedFiles.remove('new_episode');
     notifyListeners();
   }
 
@@ -1141,20 +1292,65 @@ class SeriesProvider extends ChangeNotifier {
     Map<String, dynamic> body,
     int seasonId,
   ) async {
+    final apiUrl = ApiConstant.addEpisode(seasonId);
+
     try {
       isSubmitting = true;
       notifyListeners();
 
-      String apiUrl =
-          '${ApiConstant.baseUrl}series/season/$seasonId/episode/add';
+      final authHdrs = await AuthService.authHeaders();
+      final sanitizedHeaders = Map<String, String>.from(authHdrs);
+      if (sanitizedHeaders.containsKey('Authorization')) {
+        sanitizedHeaders['Authorization'] = 'Bearer [REDACTED]';
+      }
 
-      debugPrint("URL => $apiUrl");
-      debugPrint("BODY => ${jsonEncode(body)}");
+      String prettyJsonBody;
+      try {
+        prettyJsonBody = const JsonEncoder.withIndent('  ').convert(body);
+      } catch (_) {
+        prettyJsonBody = jsonEncode(body);
+      }
+
+      final requestLog = '''
+========== ADD EPISODE API REQUEST ==========
+Method: POST
+Endpoint: /series/season/$seasonId/episode/add
+Full URL: $apiUrl
+Season ID: $seasonId
+Content-Type: application/json
+Headers: ${jsonEncode(sanitizedHeaders)}
+Request Body:
+$prettyJsonBody
+=============================================''';
+
+      print(requestLog);
+      debugPrint(requestLog);
+      developer.log(requestLog, name: 'AddEpisode');
+
       ApiHelper apiHelper = ApiHelper();
       var response = await apiHelper.postApiWithBody(apiUrl, body);
 
-      debugPrint("STATUS => ${response.statusCode}");
-      debugPrint("RESPONSE => ${response.body}");
+      final responseLog = '''
+========== ADD EPISODE API RESPONSE ==========
+Status Code: ${response.statusCode}
+Response Body:
+${response.body}
+==============================================''';
+
+      print(responseLog);
+      debugPrint(responseLog);
+      developer.log(responseLog, name: 'AddEpisode');
+
+      if (!_isSuccessStatus(response.statusCode)) {
+        final errorLog = '''
+========== ADD EPISODE API ERROR ==========
+Error Type: NonSuccessHttpStatusException (${response.statusCode})
+Error Message: ${response.body}
+=============================================''';
+        print(errorLog);
+        debugPrint(errorLog);
+        developer.log(errorLog, name: 'AddEpisode');
+      }
 
       if ((response.statusCode == 200 || response.statusCode == 201) &&
           episodeSelectedFile != null) {
@@ -1165,11 +1361,28 @@ class SeriesProvider extends ChangeNotifier {
               : <String, dynamic>{};
           final epId = dataMap['id'] ?? dataMap['contentId'] ?? dataMap['episodeId'];
           if (epId != null) {
-            startEpisodeMultipartUpload(
-              file: episodeSelectedFile!,
-              contentId: epId.toString(),
-              taskId: 'episode_$epId',
-            );
+            final fileToUpload = episodeSelectedFile!;
+            final currentProgress = _episodeUploadProgressInfo['new_episode'];
+
+            if (currentProgress?.state != MultipartUploadState.completed) {
+              startEpisodeMultipartUpload(
+                file: fileToUpload,
+                contentId: epId.toString(),
+                taskId: 'episode_$epId',
+                onCompleted: (finalUrl, duration) async {
+                  final updatePayload = Map<String, dynamic>.from(body);
+                  updatePayload['videoUrl'] = finalUrl;
+                  if (duration > 0) {
+                    updatePayload['runtime'] = duration;
+                  }
+                  await updateEpisodeApiResponse(
+                    updatePayload,
+                    seasonId,
+                    epId is int ? epId : int.parse(epId.toString()),
+                  );
+                },
+              );
+            }
           }
         } catch (e) {
           debugPrint("Error parsing episode ID for multipart upload: $e");
@@ -1177,8 +1390,21 @@ class SeriesProvider extends ChangeNotifier {
       }
 
       return response;
-    } catch (e) {
-      debugPrint("Create Episode Error: $e");
+    } catch (e, stack) {
+      final catchErrorLog = '''
+========== ADD EPISODE API ERROR ==========
+Error Type: ${e.runtimeType}
+Error Message: $e
+Stack Trace: $stack
+=============================================''';
+      print(catchErrorLog);
+      debugPrint(catchErrorLog);
+      developer.log(
+        catchErrorLog,
+        name: 'AddEpisode',
+        error: e,
+        stackTrace: stack,
+      );
       return null;
     } finally {
       isSubmitting = false;
@@ -1213,18 +1439,59 @@ class SeriesProvider extends ChangeNotifier {
       debugPrint('Update Episode Request => $body');
       debugPrint('Update Episode Response => ${response.body}');
 
-      if (_isSuccessStatus(response.statusCode) && episodeSelectedFile != null) {
-        startEpisodeMultipartUpload(
-          file: episodeSelectedFile!,
-          contentId: episodeId.toString(),
-          taskId: 'episode_$episodeId',
-        );
-      }
-
       return response;
     } catch (e) {
       debugPrint("Update Episode Error: $e");
       return null;
+    } finally {
+      isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> deleteEpisodeMediaApi(
+    int seasonId,
+    int episodeId, {
+    int? seriesId,
+  }) async {
+    try {
+      isSubmitting = true;
+      notifyListeners();
+
+      await abortEpisodeMultipartUpload('episode_$episodeId');
+
+      Episode? targetEpisode;
+      if (_data != null) {
+        for (final sb in _data!.seasons) {
+          for (final ep in sb.episodes) {
+            if (ep.id == episodeId) {
+              targetEpisode = ep;
+              break;
+            }
+          }
+        }
+      }
+
+      final body = targetEpisode != null
+          ? Map<String, dynamic>.from(targetEpisode.toJson())
+          : <String, dynamic>{};
+      body['videoUrl'] = '';
+
+      final apiHelper = ApiHelper();
+      final url = '${ApiConstant.baseUrl}series/episode/$episodeId/update';
+      final response = await apiHelper.putApiWithBody(url, body);
+
+      if (_isSuccessStatus(response.statusCode)) {
+        if (targetEpisode != null) {
+          targetEpisode.videoUrl = '';
+        }
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } catch (e) {
+      debugPrint("Delete Episode Media Error: $e");
+      return false;
     } finally {
       isSubmitting = false;
       notifyListeners();

@@ -326,9 +326,16 @@ class UploadMediaHelpers {
     );
   }
 
+  /// [onReplace] lets a caller route Replace to its own upload (e.g. a
+  /// language tile writing its own field). When omitted, the legacy
+  /// label-based upload is used. [isBusy] shows a loading overlay and
+  /// disables Replace while that image is being replaced.
   static Widget buildImagePreview(String imageUrl, String label,
-      ThemeData themeData, BuildContext context) {
+      ThemeData themeData, BuildContext context,
+      {VoidCallback? onReplace, bool isBusy = false}) {
     return Container(
+      // A new URL yields a new image (no stale preview after Replace).
+      key: ValueKey('image-preview::$imageUrl'),
       width: double.infinity,
       height: 120,
       decoration: BoxDecoration(
@@ -392,18 +399,23 @@ class UploadMediaHelpers {
                     Consumer<VideoProvider>(
                       builder: (context, provider, child) {
                         return InkWell(
-                          onTap: () async {
-                            await provider.pickImage(label, context);
-                          },
+                          onTap: isBusy
+                              ? null
+                              : (onReplace ??
+                                  () async {
+                                    await provider.pickImage(label, context);
+                                  }),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
-                              color: themeData.primaryColor,
+                              color: isBusy
+                                  ? themeData.primaryColor.withOpacity(0.5)
+                                  : themeData.primaryColor,
                               borderRadius: BorderRadius.circular(4),
                             ),
-                            child: const Text(
-                              "Replace",
+                            child: Text(
+                              isBusy ? "Replacing..." : "Replace",
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -546,7 +558,9 @@ class UploadMediaHelpers {
     return label == "Movie File" ||
         label == "Trailer File" ||
         label == "Teaser File" ||
-        label == "Video File";
+        label == "Video File" ||
+        label == "Episode File" ||
+        label == "Episode Video";
   }
 
   static String formatPlayableVideoUrl(String rawUrl) {

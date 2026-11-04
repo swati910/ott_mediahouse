@@ -52,6 +52,7 @@ class Episode {
   String? partName;
   bool? free;
   bool? active;
+  String? uploadStatus;
 
   Episode({
     this.id,
@@ -68,6 +69,7 @@ class Episode {
     this.partName,
     this.free,
     this.active,
+    this.uploadStatus,
   });
 
   factory Episode.fromJson(Map<String, dynamic> json) => Episode(
@@ -85,6 +87,7 @@ class Episode {
     partName: _toStringOrNull(json["partName"]),
     free: _toBool(json["free"]),
     active: _toBool(json["active"]),
+    uploadStatus: _toStringOrNull(json["uploadStatus"] ?? json["status"]),
   );
 
   Map<String, dynamic> toJson() => {
@@ -102,6 +105,7 @@ class Episode {
     "partName": partName,
     "free": free,
     "active": active,
+    if (uploadStatus != null) "uploadStatus": uploadStatus,
   };
 }
 

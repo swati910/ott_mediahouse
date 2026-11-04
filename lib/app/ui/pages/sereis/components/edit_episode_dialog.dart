@@ -16,7 +16,10 @@ import 'package:provider/provider.dart';
 import 'package:universal_html/html.dart' as html;
 
 import '../../../../provider/themeProvider.dart';
+import '../../../../core/upload/s3_multipart_upload_service.dart';
 import '../../../widget/multipart_upload_progress_widget.dart';
+import '../../uploadContent_page/component/upload_media_helpers.dart';
+import '../../../../core/utils/upload_file_name.dart';
 
 class EditEpisodeDialog extends StatefulWidget {
   final Episode episode;
@@ -345,11 +348,9 @@ class _EditEpisodeDialogState extends State<EditEpisodeDialog> {
     if (_isPosterUploading) return;
 
     try {
-      setState(() {
-        _isPosterUploading = true;
-        _posterUploadProgress = 0.1;
-      });
-
+      // The uploading state is set only after a file is chosen: on web a
+      // cancelled picker never fires `onChange`, which previously left the
+      // Replace Poster button disabled for the rest of the session.
       Uint8List bytes;
       String fileName = 'episode_poster.jpg';
 
@@ -390,17 +391,30 @@ class _EditEpisodeDialogState extends State<EditEpisodeDialog> {
         }
       }
 
+      if (!mounted) return;
+      setState(() {
+        _isPosterUploading = true;
+        _posterUploadProgress = 0.1;
+      });
+
       final request = http.MultipartRequest(
         'POST',
         Uri.parse(ApiConstant.uploadContentImg),
       );
       request.files.add(
-        http.MultipartFile.fromBytes('file', bytes, filename: fileName),
+        http.MultipartFile.fromBytes(
+          'file',
+          bytes,
+          filename: uniqueUploadFileName(fileName),
+        ),
       );
 
       setState(() => _posterUploadProgress = 0.4);
       final response = await request.send();
       final body = await response.stream.bytesToString();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Poster upload failed (${response.statusCode}).');
+      }
       final parsed = ContentImageUploadResponse.fromJson(jsonDecode(body));
       final url = parsed.data?.fileUrl?.trim();
       if (url == null || url.isEmpty) {
@@ -458,8 +472,11 @@ class _EditEpisodeDialogState extends State<EditEpisodeDialog> {
   }
 
   Widget _videoUploadRow(ThemeData theme, SeriesProvider provider) {
+    final taskId = 'episode_${widget.episode.id}';
     final hasVideo = _videoUrlCtrl.text.trim().isNotEmpty;
-    final isUploading = provider.isMovieUploading;
+    final isUploading = provider.isEpisodeUploading(taskId);
+    final progressInfo = provider.getEpisodeProgressInfo(taskId);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -470,45 +487,82 @@ class _EditEpisodeDialogState extends State<EditEpisodeDialog> {
                 hasVideo ? 'Episode file uploaded' : 'No episode file selected',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: theme.canvasColor),
+                style: TextStyle(
+                  color: hasVideo ? Colors.green : theme.canvasColor,
+                  fontWeight: hasVideo ? FontWeight.w600 : FontWeight.normal,
+                ),
               ),
             ),
+            if (hasVideo && !isUploading) ...[
+              TextButton.icon(
+                onPressed: () => UploadMediaHelpers.showVideoPreview(
+                  context,
+                  _videoUrlCtrl.text.trim(),
+                  'Episode Video',
+                  theme,
+                ),
+                icon: const Icon(Icons.play_arrow, size: 18),
+                label: const Text('View'),
+              ),
+              const SizedBox(width: 4),
+            ],
             TextButton.icon(
               onPressed: isUploading
                   ? null
                   : () async {
-                      await provider.uploadVideo(false);
-                      if (!mounted) return;
-                      final uploadedUrl =
-                          provider.movieUrlController.text.trim();
-                      if (uploadedUrl.isEmpty) return;
-                      setState(() {
-                        _videoUrlCtrl.text = uploadedUrl;
-                        if (provider.episodeVideoRuntime > 0) {
-                          _runtimeCtrl.text =
-                              provider.episodeVideoRuntime.toString();
-                        }
-                      });
-                      provider.movieUrlController.clear();
-                      provider.episodeVideoRuntime = 0;
+                      await provider.pickAndUploadEpisodeVideo(
+                        context,
+                        taskId: taskId,
+                        contentId: '${widget.episode.id}',
+                        onCompleted: (finalUrl, duration) {
+                          if (!mounted) return;
+                          setState(() {
+                            _videoUrlCtrl.text = finalUrl;
+                            if (duration > 0) {
+                              _runtimeCtrl.text = duration.toString();
+                            }
+                          });
+                        },
+                      );
                     },
-              icon: const Icon(Icons.video_file_outlined, size: 18),
+              icon: Icon(
+                hasVideo ? Icons.swap_horiz : Icons.video_file_outlined,
+                size: 18,
+              ),
               label: Text(hasVideo ? 'Replace File' : 'Upload File'),
             ),
+            if (hasVideo && !isUploading) ...[
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Delete Video',
+                icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+                onPressed: () async {
+                  final confirmed = await UploadMediaHelpers.confirmDeleteMedia(
+                    context,
+                    'Episode Video',
+                  );
+                  if (!confirmed || !mounted) return;
+                  await provider.abortEpisodeMultipartUpload(taskId, context: context, clearDraft: true);
+                  setState(() {
+                    _videoUrlCtrl.clear();
+                  });
+                },
+              ),
+            ],
           ],
         ),
-        if (isUploading)
-          LinearProgressIndicator(
-            value: provider.movieUploadProgress.clamp(0, 1),
-          ),
-        if (provider.getEpisodeProgressInfo('episode_${widget.episode.id}') != null) ...[
+        if (progressInfo != null && progressInfo.state != MultipartUploadState.idle) ...[
           const SizedBox(height: 10),
           MultipartUploadProgressWidget(
-            info: provider.getEpisodeProgressInfo('episode_${widget.episode.id}')!,
-            onPause: () => provider.pauseEpisodeMultipartUpload('episode_${widget.episode.id}'),
-            onResume: () => provider.resumeEpisodeMultipartUpload('episode_${widget.episode.id}'),
-            onRetry: () => provider.retryEpisodeMultipartUpload('episode_${widget.episode.id}'),
-            onAbort: () => provider.abortEpisodeMultipartUpload('episode_${widget.episode.id}', context: context),
+            info: progressInfo,
+            onPause: () => provider.pauseEpisodeMultipartUpload(taskId),
+            onResume: () => provider.resumeEpisodeMultipartUpload(taskId),
+            onRetry: () => provider.retryEpisodeMultipartUpload(taskId),
+            onAbort: () => provider.abortEpisodeMultipartUpload(
+              taskId,
+              context: context,
+              clearDraft: true,
+            ),
           ),
         ],
       ],
@@ -516,6 +570,17 @@ class _EditEpisodeDialogState extends State<EditEpisodeDialog> {
   }
 
   void _save() {
+    final taskId = 'episode_${widget.episode.id}';
+    final seriesProvider = Provider.of<SeriesProvider>(context, listen: false);
+    if (seriesProvider.isEpisodeUploading(taskId)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please wait for episode video upload to complete.'),
+        ),
+      );
+      return;
+    }
+
     if (!_formKey.currentState!.validate()) return;
 
     final title = _titleCtrl.text.trim();

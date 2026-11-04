@@ -6,6 +6,7 @@ import 'package:media_house/app/widget/custom_textfield.dart';
 import 'package:media_house/app/widget/show_toast.dart';
 import 'package:media_house/device/utils/ResponsiveWidget.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SignUpPage extends StatefulWidget {
   const SignUpPage({super.key});
@@ -656,12 +657,18 @@ class _SignUpPageState extends State<SignUpPage> {
   }
 
   Widget _buildUploadField(
-      SignUpProvider provider, String key, ThemeData themeData) {
+    SignUpProvider provider,
+    String key,
+    ThemeData themeData,
+  ) {
     final label = _labels[key] ?? key;
     final url = provider.controller(key).text.trim();
     final isUploading = provider.isUploadingField(key);
     final isUploaded = url.isNotEmpty;
     final isRequired = _requiredUploadFields.contains(key);
+    // The logo is an image; every other document accepts a photo or a PDF.
+    final allowPdf = key != 'logo';
+    final error = provider.uploadError(key);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -684,121 +691,329 @@ class _SignUpPageState extends State<SignUpPage> {
           ),
         ),
         const SizedBox(height: 8),
-        InkWell(
-          onTap: isUploading ? null : () => provider.pickAndUploadImage(key),
-          child: Container(
-            height: isUploaded ? 120 : 84,
-            decoration: BoxDecoration(
-              color: isUploaded
-                  ? Colors.green.withValues(alpha: 0.1)
-                  : themeData.primaryColor.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isUploaded
-                    ? Colors.green.withValues(alpha: 0.45)
-                    : themeData.primaryColor.withValues(alpha: 0.35),
-                width: 1.6,
-              ),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: isUploaded
+                ? Colors.green.withValues(alpha: 0.08)
+                : themeData.primaryColor.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: error != null
+                  ? Colors.red.withValues(alpha: 0.5)
+                  : isUploaded
+                      ? Colors.green.withValues(alpha: 0.45)
+                      : themeData.primaryColor.withValues(alpha: 0.35),
+              width: 1.6,
             ),
-            child: Stack(
-              children: [
-                if (isUploaded) ...[
-                  Positioned.fill(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.network(
-                        url,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) {
-                          return Container(
-                            alignment: Alignment.center,
-                            child: Icon(
-                              Icons.description_outlined,
-                              color: themeData.primaryColor,
-                              size: 34,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isUploaded && !isUploading)
+                _uploadedDocumentPreview(provider, key, url, themeData),
+              if (isUploading) _uploadProgress(provider, key, themeData),
+              if (!isUploaded && !isUploading)
+                Text(
+                  allowPdf
+                      ? 'Upload a photo (JPG, JPEG, PNG, WEBP · max 5 MB) or a PDF (max 10 MB).'
+                      : 'Upload a photo (JPG, JPEG, PNG, WEBP · max 5 MB).',
+                  style: TextStyle(
+                    color: themeData.canvasColor.withValues(alpha: 0.7),
+                    fontSize: 12,
                   ),
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.55),
-                          ],
-                        ),
-                      ),
-                    ),
+                ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _uploadButton(
+                    themeData,
+                    icon: Icons.image_outlined,
+                    label: isUploaded ? 'Replace with Photo' : 'Upload Photo',
+                    onTap: isUploading
+                        ? null
+                        : () => _pickDocument(
+                            provider, key, SignUpUploadKind.image),
                   ),
+                  if (allowPdf)
+                    _uploadButton(
+                      themeData,
+                      icon: Icons.picture_as_pdf_outlined,
+                      label: isUploaded ? 'Replace with PDF' : 'Upload PDF',
+                      onTap: isUploading
+                          ? null
+                          : () => _pickDocument(
+                              provider, key, SignUpUploadKind.pdf),
+                    ),
+                  if (isUploaded && !isUploading) ...[
+                    _uploadButton(
+                      themeData,
+                      icon: Icons.visibility_outlined,
+                      label: 'Preview',
+                      onTap: () =>
+                          _previewDocument(provider, key, url, themeData),
+                    ),
+                    _uploadButton(
+                      themeData,
+                      icon: Icons.delete_outline,
+                      label: 'Remove',
+                      color: Colors.red,
+                      onTap: () => provider.removeUpload(key),
+                    ),
+                  ],
                 ],
-                Center(
-                  child: isUploading
-                      ? Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                color: themeData.primaryColor,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              "Uploading...",
-                              style: TextStyle(
-                                color: themeData.primaryColor,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              isUploaded
-                                  ? Icons.check_circle_outline
-                                  : Icons.cloud_upload_outlined,
-                              color: isUploaded
-                                  ? Colors.white
-                                  : themeData.primaryColor,
-                              size: 24,
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(
-                                isUploaded
-                                    ? "$label Uploaded"
-                                    : "Upload $label",
-                                style: TextStyle(
-                                  color: isUploaded
-                                      ? Colors.white
-                                      : themeData.primaryColor,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
+              ),
+              if (error != null && !isUploading) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(Icons.error_outline, color: Colors.red, size: 18),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        isUploaded
+                            ? '$error The previously uploaded file was kept.'
+                            : error,
+                        style: const TextStyle(color: Colors.red, fontSize: 12),
+                      ),
+                    ),
+                    if (provider.canRetryUpload(key))
+                      TextButton(
+                        onPressed: () async {
+                          final message = await provider.retryUpload(key);
+                          if (message != null && mounted) {
+                            CustomToast.show(context, message,
+                                isSuccess: false);
+                          }
+                        },
+                        child: const Text('Retry'),
+                      ),
+                  ],
                 ),
               ],
-            ),
+            ],
           ),
         ),
       ],
     );
+  }
+
+  Future<void> _pickDocument(
+    SignUpProvider provider,
+    String key,
+    SignUpUploadKind kind,
+  ) async {
+    final message = await provider.pickAndUploadFile(key, kind);
+    if (!mounted) return;
+    if (message != null) {
+      CustomToast.show(context, message, isSuccess: false);
+    } else if (provider.controller(key).text.trim().isNotEmpty &&
+        provider.uploadError(key) == null) {
+      CustomToast.show(
+        context,
+        '${_labels[key] ?? key} uploaded successfully.',
+        isSuccess: true,
+      );
+    }
+  }
+
+  Widget _uploadProgress(
+    SignUpProvider provider,
+    String key,
+    ThemeData themeData,
+  ) {
+    final progress = provider.uploadProgress(key);
+    final total = provider.totalBytes(key);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Uploading...',
+                style: TextStyle(
+                  color: themeData.primaryColor,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            Text(
+              '${(progress * 100).toStringAsFixed(0)}%',
+              style: TextStyle(
+                color: themeData.primaryColor,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 8,
+            color: themeData.primaryColor,
+            backgroundColor: themeData.primaryColor.withValues(alpha: 0.15),
+          ),
+        ),
+        if (total > 0) ...[
+          const SizedBox(height: 4),
+          Text(
+            '${_formatBytes(provider.uploadedBytes(key))} / ${_formatBytes(total)}',
+            style: TextStyle(
+              color: themeData.canvasColor.withValues(alpha: 0.65),
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _uploadedDocumentPreview(
+    SignUpProvider provider,
+    String key,
+    String url,
+    ThemeData themeData,
+  ) {
+    if (provider.isPdfUpload(key)) {
+      return Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.red.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.picture_as_pdf, color: Colors.red, size: 28),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  provider.uploadedFileName(key),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: themeData.canvasColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'PDF uploaded',
+                  style: TextStyle(color: Colors.green, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        height: 120,
+        child: Image.network(
+          url,
+          key: ValueKey(url),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Container(
+            alignment: Alignment.center,
+            color: themeData.primaryColor.withValues(alpha: 0.08),
+            child: Icon(
+              Icons.image_not_supported_outlined,
+              color: themeData.primaryColor,
+              size: 32,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _uploadButton(
+    ThemeData themeData, {
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+    Color? color,
+  }) {
+    final fg = color ?? themeData.primaryColor;
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: fg,
+        side: BorderSide(color: fg.withValues(alpha: 0.5)),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+  }
+
+  Future<void> _previewDocument(
+    SignUpProvider provider,
+    String key,
+    String url,
+    ThemeData themeData,
+  ) async {
+    if (provider.isPdfUpload(key)) {
+      final uri = Uri.tryParse(url);
+      final opened = uri != null &&
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        CustomToast.show(context, 'Unable to open the PDF.', isSuccess: false);
+      }
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              child: Image.network(
+                url,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Text(
+                    'Image not available',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 4,
+              right: 4,
+              child: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: () => Navigator.of(dialogContext).pop(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   Future<void> _onContinue(SignUpProvider signUpProvider) async {

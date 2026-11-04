@@ -19,6 +19,32 @@ import '../core/upload/multipart_upload_persistence.dart';
 import '../core/upload/s3_multipart_upload_service.dart';
 import '../widget/show_toast.dart';
 
+enum PartVideoUploadStatus { success, failure, cancelled }
+
+/// Outcome of a Mini-Series part video upload, returned to the calling UI so
+/// it can confirm success or show why the upload failed (the provider has no
+/// screen context of its own).
+class PartVideoUploadResult {
+  final PartVideoUploadStatus status;
+  final String? url;
+  final String? errorMessage;
+
+  const PartVideoUploadResult.success(String this.url)
+      : status = PartVideoUploadStatus.success,
+        errorMessage = null;
+  const PartVideoUploadResult.failure(String this.errorMessage)
+      : status = PartVideoUploadStatus.failure,
+        url = null;
+  const PartVideoUploadResult.cancelled()
+      : status = PartVideoUploadStatus.cancelled,
+        url = null,
+        errorMessage = null;
+
+  bool get isSuccess => status == PartVideoUploadStatus.success;
+  bool get isFailure => status == PartVideoUploadStatus.failure;
+  bool get isCancelled => status == PartVideoUploadStatus.cancelled;
+}
+
 class ShortProvider extends ChangeNotifier {
   List<ShortModel> shorts = [];
   ShortDetailResponse? shortDetail;
@@ -114,212 +140,251 @@ class ShortProvider extends ChangeNotifier {
     return success;
   }
 
-  Future<void> uploadVideoWeb(bool isTrailer) async {
-    html.FileUploadInputElement uploadInput = html.FileUploadInputElement();
-    uploadInput.accept = 'video/*';
-    uploadInput.click();
+  /// Message of the last failed part-video upload, or null. Shown inline by
+  /// the part dialog next to a Retry action; cleared when a new upload starts.
+  String? _videoUploadError;
+  String? get videoUploadError => _videoUploadError;
 
-    uploadInput.onChange.listen((event) async {
+  /// File of the last failed upload, kept so the user can retry it without
+  /// picking it again.
+  html.File? _retryWebVideo;
+  XFile? _retryMobileVideo;
+  bool get canRetryVideoUpload =>
+      _retryWebVideo != null || _retryMobileVideo != null;
+
+  void clearVideoUploadError() {
+    if (_videoUploadError == null &&
+        _retryWebVideo == null &&
+        _retryMobileVideo == null) {
+      return;
+    }
+    _videoUploadError = null;
+    _retryWebVideo = null;
+    _retryMobileVideo = null;
+    notifyListeners();
+  }
+
+  void _beginVideoUpload() {
+    _videoUploadError = null;
+    movieUploadProgress = 0.0;
+    _isMovieUploading = true;
+    _isUploading = true;
+    notifyListeners();
+  }
+
+  /// Ends an upload. On success the new URL becomes the part's video; on
+  /// failure the previous URL in [movieUrlController] is left untouched.
+  PartVideoUploadResult _finishVideoUpload(PartVideoUploadResult result) {
+    _isMovieUploading = false;
+    _isUploading = false;
+    if (result.isSuccess) {
+      movieUrlController.text = result.url!;
+      movieUploadProgress = 1.0;
+      _videoUploadError = null;
+      _retryWebVideo = null;
+      _retryMobileVideo = null;
+    } else if (result.isFailure) {
+      movieUploadProgress = 0.0;
+      _videoUploadError = result.errorMessage;
+      debugPrint('[ShortVideoUpload] failed: ${result.errorMessage}');
+    } else {
+      movieUploadProgress = 0.0;
+    }
+    notifyListeners();
+    return result;
+  }
+
+  /// Reads the video URL from an upload response, or describes why it can't.
+  PartVideoUploadResult _resultFromUploadResponse(int? status, String? body) {
+    if (!_isVideoUploadSuccessStatus(status)) {
+      return PartVideoUploadResult.failure(_uploadErrorMessage(status, body));
+    }
+    try {
+      final decoded = json.decode(body ?? '');
+      final url = VideoUploadResponse.fromJson(decoded).data?.fullUrl?.trim();
+      if (url == null || url.isEmpty) {
+        return const PartVideoUploadResult.failure(
+            'The server did not return a video URL. Please try again.');
+      }
+      return PartVideoUploadResult.success(url);
+    } catch (_) {
+      return const PartVideoUploadResult.failure(
+          'The server returned an unexpected response. Please try again.');
+    }
+  }
+
+  static String _uploadErrorMessage(int? status, String? body) {
+    try {
+      final decoded = json.decode(body ?? '');
+      if (decoded is Map) {
+        for (final key in const ['message', 'error', 'details']) {
+          final value = decoded[key]?.toString().trim();
+          if (value != null && value.isNotEmpty) return value;
+        }
+      }
+    } catch (_) {}
+    return status == null || status == 0
+        ? 'Network error while uploading the video. Check your connection and try again.'
+        : 'Video upload failed ($status). Please try again.';
+  }
+
+  /// Opens the web file picker and uploads the chosen video. Completes when
+  /// the upload finishes (or the picker is cancelled).
+  Future<PartVideoUploadResult> uploadVideoWeb(bool isTrailer) {
+    final completer = Completer<PartVideoUploadResult>();
+    final uploadInput = html.FileUploadInputElement()..accept = 'video/*';
+
+    uploadInput.onChange.first.then((_) async {
       final file = uploadInput.files?.first;
-      if (file == null) return;
+      if (completer.isCompleted) return;
+      if (file == null) {
+        completer.complete(const PartVideoUploadResult.cancelled());
+        return;
+      }
+      completer.complete(await _uploadWebVideoFile(file));
+    });
+    // Browsers that support it fire `cancel` when the picker is dismissed.
+    uploadInput.on['cancel'].first.then((_) {
+      if (!completer.isCompleted) {
+        completer.complete(const PartVideoUploadResult.cancelled());
+      }
+    });
+    uploadInput.click();
+    return completer.future;
+  }
 
-      partSelectedFile = file;
+  Future<PartVideoUploadResult> _uploadWebVideoFile(html.File file) async {
+    partSelectedFile = file;
+    _retryWebVideo = file;
+    _retryMobileVideo = null;
+    _beginVideoUpload();
 
+    final completer = Completer<PartVideoUploadResult>();
+    void finish(PartVideoUploadResult result) {
+      if (!completer.isCompleted) {
+        completer.complete(_finishVideoUpload(result));
+      }
+    }
+
+    try {
       final xhr = html.HttpRequest();
-      final formData = html.FormData();
-
-      formData.appendBlob('file', file, file.name);
+      final formData = html.FormData()..appendBlob('file', file, file.name);
 
       xhr.upload.onProgress.listen((e) {
         if (e.lengthComputable == true &&
             e.loaded != null &&
             e.total != null &&
             e.total! > 0) {
-          final progress = e.loaded! / e.total!;
-
-          movieUploadProgress = progress;
+          movieUploadProgress = e.loaded! / e.total!;
           notifyListeners();
         }
       });
-
-      xhr.onLoad.listen((_) {
-        if (_isVideoUploadSuccessStatus(xhr.status)) {
-          final response = json.decode(xhr.responseText!);
-          VideoUploadResponse contentImageUploadResponse =
-              VideoUploadResponse.fromJson(response);
-          final encryptedUrl = contentImageUploadResponse.data?.fullUrl?.trim();
-          if (encryptedUrl == null || encryptedUrl.isEmpty) {
-            _resetVideoUploadState();
-            return;
-          }
-
-          print(encryptedUrl);
-
-          movieUrlController.text = encryptedUrl;
-          //  movieFileName = file.name;
-          movieUploadProgress = 1.0;
-          _isMovieUploading = false;
-          notifyListeners();
-        } else {
-          _resetVideoUploadState();
-        }
-      });
-
-      xhr.onError.listen((_) {
-        movieUploadProgress = 0.0;
-        _isMovieUploading = false;
-
-        notifyListeners();
-      });
+      xhr.onLoad.listen(
+          (_) => finish(_resultFromUploadResponse(xhr.status, xhr.responseText)));
+      xhr.onError.listen((_) => finish(PartVideoUploadResult.failure(
+          _uploadErrorMessage(xhr.status, xhr.responseText))));
+      xhr.onAbort.listen((_) => finish(const PartVideoUploadResult.failure(
+          'The video upload was interrupted. Please try again.')));
 
       xhr.open('POST', ApiConstant.uploadVideoMetadata);
       final headers = await AuthService.authHeaders(includeJson: false);
       headers.forEach(xhr.setRequestHeader);
       xhr.send(formData);
-
-      _isMovieUploading = true;
-
-      notifyListeners();
-    });
+    } catch (e) {
+      finish(PartVideoUploadResult.failure(
+          'Unable to start the video upload. Please try again.'));
+      debugPrint('[ShortVideoUpload] start error: $e');
+    }
+    return completer.future;
   }
 
-  Future<void> uploadVideo(bool isTrailer) async {
-    final Uri uploadUri = Uri.parse(ApiConstant.uploadVideoMetadata);
-
-    // Reset progress at start and set uploading status
-
-    movieUploadProgress = 0.0;
-    _isMovieUploading = true;
-    _isUploading = true;
-    notifyListeners();
-
+  /// Picks and uploads a part video. The returned result tells the caller
+  /// whether it succeeded (with the new URL), failed (with a message for the
+  /// user; the previous video is kept) or was cancelled.
+  Future<PartVideoUploadResult> uploadVideo(bool isTrailer) async {
+    // The uploading state is only entered once a file has been chosen, so a
+    // cancelled picker never leaves the card stuck in "uploading".
+    if (kIsWeb) {
+      return uploadVideoWeb(isTrailer);
+    }
+    final XFile? pickedFile;
     try {
-      if (kIsWeb) {
-        uploadVideoWeb(isTrailer);
-        return;
-      } else {
-        // Android/iOS implementation with proper progress tracking
-        final picker = ImagePicker();
-        final pickedFile = await picker.pickVideo(source: ImageSource.gallery);
+      pickedFile = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    } catch (e) {
+      return _finishVideoUpload(PartVideoUploadResult.failure(
+          'Unable to open the video picker. Please try again.'));
+    }
+    if (pickedFile == null) {
+      return const PartVideoUploadResult.cancelled();
+    }
+    return _uploadMobileVideo(pickedFile, isTrailer);
+  }
 
-        if (pickedFile != null) {
-          final io.File file = io.File(pickedFile.path);
-          final totalBytes = await file.length();
+  /// Uploads the last failed video again without picking it again.
+  Future<PartVideoUploadResult> retryVideoUpload() async {
+    final web = _retryWebVideo;
+    if (kIsWeb && web != null) return _uploadWebVideoFile(web);
+    final mobile = _retryMobileVideo;
+    if (!kIsWeb && mobile != null) return _uploadMobileVideo(mobile, false);
+    return const PartVideoUploadResult.failure(
+        'Please select the video file again.');
+  }
 
-          print(
-              "Starting upload for ${isTrailer ? 'trailer' : 'movie'}, file size: $totalBytes bytes");
+  /// Uploads an already-picked (non-web) video file.
+  @visibleForTesting
+  Future<PartVideoUploadResult> uploadPickedVideo(XFile pickedFile) =>
+      _uploadMobileVideo(pickedFile, false);
 
-          // Create a stream controller to track progress
-          final StreamController<List<int>> streamController =
-              StreamController<List<int>>();
-          int bytesSent = 0;
+  Future<PartVideoUploadResult> _uploadMobileVideo(
+      XFile pickedFile, bool isTrailer) async {
+    _retryMobileVideo = pickedFile;
+    _retryWebVideo = null;
+    _beginVideoUpload();
+    try {
+      final file = io.File(pickedFile.path);
+      final totalBytes = await file.length();
+      debugPrint(
+          "Starting upload for ${isTrailer ? 'trailer' : 'movie'}, file size: $totalBytes bytes");
 
-          // Create the progress tracking stream
-          final progressStream = file.openRead().transform(
-                StreamTransformer.fromHandlers(
-                  handleData: (List<int> data, EventSink<List<int>> sink) {
-                    bytesSent += data.length;
-                    final progress = bytesSent / totalBytes;
-
-                    // Update progress
-
-                    movieUploadProgress = progress;
-
-                    print(
-                        "Upload progress: ${(progress * 100).toStringAsFixed(1)}%");
-                    notifyListeners();
-
-                    sink.add(data);
-                  },
-                  handleError: (error, stackTrace, sink) {
-                    print("Stream error: $error");
-                    sink.addError(error, stackTrace);
-                  },
-                  handleDone: (sink) {
-                    print("Stream done");
-                    sink.close();
-                  },
-                ),
-              );
-
-          // Create the multipart request
-          final request = http.MultipartRequest('POST', uploadUri);
-          request.headers.addAll(
-            await AuthService.authHeaders(includeJson: false),
+      int bytesSent = 0;
+      final progressStream = file.openRead().transform(
+            StreamTransformer<List<int>, List<int>>.fromHandlers(
+              handleData: (data, sink) {
+                bytesSent += data.length;
+                if (totalBytes > 0) {
+                  movieUploadProgress = bytesSent / totalBytes;
+                  notifyListeners();
+                }
+                sink.add(data);
+              },
+            ),
           );
 
-          // Add the file with progress tracking
-          request.files.add(http.MultipartFile(
-            'file',
-            progressStream,
-            totalBytes,
-            filename: pickedFile.name,
-          ));
+      final request = http.MultipartRequest(
+          'POST', Uri.parse(ApiConstant.uploadVideoMetadata));
+      request.headers.addAll(
+        await AuthService.authHeaders(includeJson: false),
+      );
+      request.files.add(http.MultipartFile(
+        'file',
+        progressStream,
+        totalBytes,
+        filename: pickedFile.name,
+      ));
 
-          print("Sending request...");
-          final response = await request.send();
-
-          if (_isVideoUploadSuccessStatus(response.statusCode)) {
-            final responseBody = await response.stream.bytesToString();
-            final responseJson = json.decode(responseBody);
-            VideoUploadResponse contentImageUploadResponse =
-                VideoUploadResponse.fromJson(responseJson);
-            final encryptedUrl =
-                contentImageUploadResponse.data?.fullUrl?.trim();
-            if (encryptedUrl == null || encryptedUrl.isEmpty) {
-              print("Video upload response did not include a videoUrl");
-              movieUploadProgress = 0.0;
-              return;
-            }
-
-            movieUrlController.text = encryptedUrl;
-            movieUploadProgress = 1.0;
-
-            print("Video uploaded successfully: $encryptedUrl");
-          } else {
-            print("Video upload failed with status: ${response.statusCode}");
-            final responseBody = await response.stream.bytesToString();
-            print("Error response: $responseBody");
-
-            movieUploadProgress = 0.0;
-          }
-          _isMovieUploading = false;
-
-          _isUploading = false;
-          notifyListeners();
-        } else {
-          print("No video selected");
-          // Reset progress if no video selected
-          movieUploadProgress = 0.0;
-
-          notifyListeners();
-        }
-      }
+      final response = await request.send();
+      final responseBody = await response.stream.bytesToString();
+      return _finishVideoUpload(
+          _resultFromUploadResponse(response.statusCode, responseBody));
     } catch (e) {
-      print('Error uploading video: $e');
-      // Reset progress on error
-      movieUploadProgress = 0.0;
-
-      notifyListeners();
-    } finally {
-      // ❌ DO NOTHING FOR WEB
-      if (!kIsWeb) {
-        _isMovieUploading = false;
-        _isUploading = false;
-        notifyListeners();
-      }
+      debugPrint('[ShortVideoUpload] error: $e');
+      return _finishVideoUpload(PartVideoUploadResult.failure(
+          _uploadErrorMessage(null, null)));
     }
   }
 
   bool _isVideoUploadSuccessStatus(int? statusCode) {
     return statusCode == 200 || statusCode == 201 || statusCode == 202;
-  }
-
-  void _resetVideoUploadState() {
-    movieUploadProgress = 0.0;
-    _isMovieUploading = false;
-    _isUploading = false;
-    notifyListeners();
   }
 
   Future<void> fetchShorts({

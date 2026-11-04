@@ -20,6 +20,8 @@ import '../../movie details page/component/movieRevenueGraph.dart';
 import '../../movie details page/component/actionButtonWidget.dart';
 import 'create_season_page.dart';
 import 'edit_episode_dialog.dart';
+import '../../../../core/content/content_type.dart';
+import '../../../widget/content_details_kit.dart';
 
 class SeriesDetailsPage extends StatefulWidget {
   final int seriesId;
@@ -201,31 +203,8 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
     SeasonBundle? currentSeason,
     SeriesProvider provider,
   ) {
-    return _surfaceCard(
-      theme,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 4,
-            child: _leftPosterPanel(theme, series),
-          ),
-          SizedBox(
-            width: 20,
-          ),
-          Expanded(
-            flex: 6,
-            child: Column(
-              children: [
-                _rightInfoPanel(theme, series, provider),
-                const SizedBox(height: 14),
-                _analyticsSection(theme, series, seasons),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+    return _seriesTop(theme, series, seasons, provider,
+        key: const ValueKey('series-top-desktop'));
   }
 
   Widget _topMobileLayout(
@@ -235,67 +214,197 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
     SeasonBundle? currentSeason,
     SeriesProvider provider,
   ) {
+    return _seriesTop(theme, series, seasons, provider,
+        key: const ValueKey('series-top-mobile'));
+  }
+
+  Widget _seriesTop(
+    ThemeData theme,
+    Series series,
+    List<SeasonBundle> seasons,
+    SeriesProvider provider, {
+    Key? key,
+  }) {
     return Column(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _leftPosterPanel(theme, series),
-        const SizedBox(height: 14),
-        _rightInfoPanel(theme, series, provider),
-        const SizedBox(height: 14),
-        _analyticsSection(theme, series, seasons),
+        _seriesHero(theme, series, seasons),
+        const SizedBox(height: 16),
+        _castCrewSection(theme, series, provider),
+        const SizedBox(height: 16),
+        _seriesInfoSection(theme, series, seasons),
+        const SizedBox(height: 16),
+        DetailsSection(
+          theme: theme,
+          title: "Performance",
+          icon: Icons.insights_outlined,
+          child: _analyticsSection(theme, series, seasons),
+        ),
       ],
     );
   }
 
-  Widget _leftPosterPanel(ThemeData theme, Series series) {
-    final posters = series.posterUrlList;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: AspectRatio(
-            aspectRatio: 2 / 3,
-            child: posters.isEmpty
-                ? _posterFallback(theme)
-                : PageView.builder(
-                    controller: _posterController,
-                    itemCount: posters.length,
-                    onPageChanged: (index) {
-                      if (!mounted) return;
-                      setState(() => _posterIndex = index);
-                    },
-                    itemBuilder: (_, i) {
-                      return Image.network(
-                        posters[i],
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => _posterFallback(theme),
-                      );
-                    },
-                  ),
-          ),
+  Widget _seriesHero(
+    ThemeData theme,
+    Series series,
+    List<SeasonBundle> seasons,
+  ) {
+    final content = widget.content;
+    final languages = detailsList(
+      (content.languageList ?? const []).map((e) => e.language),
+    );
+    final episodeCount = seasons.fold<int>(0, (n, s) => n + s.episodes.length);
+    final description = detailsText(series.description);
+    final typeLabel = ContentTypeValue.displayLabel(
+      detailsText(series.type) ?? content.type,
+    );
+    return ContentDetailsHero(
+      theme: theme,
+      backdropUrl: series.posterUrlList.isEmpty ? null : series.posterUrlList.first,
+      poster: _seriesPosterSlider(theme, series),
+      posterFlex: 3,
+      infoFlex: 7,
+      narrowPosterMaxWidth: 300,
+      badges: [
+        if (detailsText(content.approvalStatus) != null)
+          HeroPill(content.approvalStatus!.trim().toUpperCase(),
+              icon: Icons.verified_user_outlined),
+        HeroPill(typeLabel.toUpperCase(), icon: Icons.live_tv_outlined),
+        if (detailsText(series.ageRating) != null)
+          HeroPill(series.ageRating!.trim(),
+              icon: Icons.workspace_premium_outlined),
+      ],
+      title: series.title,
+      subtitle: detailsText(content.mediaHouseName),
+      meta: [
+        HeroMeta("Rent ${_formatPrice(series.price)}",
+            icon: Icons.currency_rupee),
+        HeroMeta(
+          languages.isEmpty ? null : languages.join(', '),
+          icon: Icons.translate,
         ),
-        if (posters.length > 1) ...[
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(posters.length, (index) {
-              final isActive = _posterIndex == index;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                height: 6,
-                width: isActive ? 18 : 6,
-                decoration: BoxDecoration(
-                  color: isActive ? theme.primaryColor : theme.dividerColor,
-                  borderRadius: BorderRadius.circular(8),
+        HeroMeta(
+          series.ratings > 0
+              ? "${series.ratings.toStringAsFixed(1)}"
+                  "${series.ratingCount > 0 ? ' (${series.ratingCount})' : ''}"
+              : null,
+          icon: Icons.star_rounded,
+        ),
+        HeroMeta(
+          seasons.isEmpty
+              ? null
+              : "${seasons.length} Season${seasons.length == 1 ? '' : 's'}"
+                  " • $episodeCount Episode${episodeCount == 1 ? '' : 's'}",
+          icon: Icons.video_library_outlined,
+        ),
+        HeroMeta(detailsText(content.releaseDate), icon: Icons.event_outlined),
+      ],
+      genres: series.genreList,
+      description: description == null
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  description,
+                  maxLines: _showFullDescription ? null : 4,
+                  overflow: _showFullDescription
+                      ? TextOverflow.visible
+                      : TextOverflow.ellipsis,
                 ),
-              );
-            }),
-          ),
+                if (description.length > 150)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      padding: EdgeInsets.zero,
+                    ),
+                    onPressed: () {
+                      setState(
+                          () => _showFullDescription = !_showFullDescription);
+                    },
+                    child:
+                        Text(_showFullDescription ? "Show less" : "Read more"),
+                  ),
+              ],
+            ),
+      actions: _seriesActions(theme, series),
+    );
+  }
+
+  Widget _seriesPosterSlider(ThemeData theme, Series series) {
+    final posters = series.posterUrlList;
+    return AspectRatio(
+      aspectRatio: 2 / 3,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          posters.isEmpty
+              ? _posterFallback(theme)
+              : PageView.builder(
+                  controller: _posterController,
+                  itemCount: posters.length,
+                  onPageChanged: (index) {
+                    if (!mounted) return;
+                    setState(() => _posterIndex = index);
+                  },
+                  itemBuilder: (_, i) {
+                    return Image.network(
+                      posters[i],
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => _posterFallback(theme),
+                    );
+                  },
+                ),
+          if (posters.length > 1)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.only(top: 18, bottom: 10),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.55),
+                    ],
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(posters.length, (index) {
+                    final isActive = _posterIndex == index;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      height: 6,
+                      width: isActive ? 18 : 6,
+                      decoration: BoxDecoration(
+                        color: isActive ? Colors.white : Colors.white38,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+            ),
         ],
-        const SizedBox(height: 14),
-        _dashboardButton(
+      ),
+    );
+  }
+
+  /// The series' existing actions (same handlers as before), laid out as a
+  /// responsive button row inside the hero.
+  Widget _seriesActions(ThemeData theme, Series series) {
+    Widget sized(Widget child) => SizedBox(width: 190, child: child);
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        sized(_dashboardButton(
           theme,
           label: "Rent ${_formatPrice(series.price)}",
           icon: Icons.currency_rupee,
@@ -306,10 +415,9 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
               builder: (_) => _buildConfirmationBox(context, series),
             );
           },
-        ),
-        const SizedBox(height: 10),
+        )),
         if (series.trailerURL.trim().isNotEmpty)
-          _dashboardButton(
+          sized(_dashboardButton(
             theme,
             label: "Watch Trailer",
             icon: Icons.play_circle_fill,
@@ -318,14 +426,16 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => TrailerPage(trailerUrl: series.trailerURL),
+                  builder: (_) => TrailerPage(
+                    trailerUrl: series.trailerURL,
+                    showBackButton: true,
+                  ),
                 ),
               );
             },
-          ),
-        if (series.teaserURL.trim().isNotEmpty) ...[
-          const SizedBox(height: 10),
-          _dashboardButton(
+          )),
+        if (series.teaserURL.trim().isNotEmpty)
+          sized(_dashboardButton(
             theme,
             label: "Watch Teaser",
             icon: Icons.play_circle_outline,
@@ -334,14 +444,15 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => TrailerPage(trailerUrl: series.teaserURL),
+                  builder: (_) => TrailerPage(
+                    trailerUrl: series.teaserURL,
+                    showBackButton: true,
+                  ),
                 ),
               );
             },
-          ),
-        ],
-        const SizedBox(height: 10),
-        _dashboardButton(
+          )),
+        sized(_dashboardButton(
           theme,
           label: "Edit Series",
           icon: Icons.edit,
@@ -358,20 +469,19 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                   .loadSeries(widget.seriesId);
             }
           },
-        ),
-        const SizedBox(height: 10),
-        _dashboardButton(
+        )),
+        sized(_dashboardButton(
           theme,
           label: "Delete Series",
           icon: Icons.delete_outline,
           backgroundColor: const Color(0xFFB42318),
           onTap: () => _confirmDelete(widget.content),
-        ),
+        )),
       ],
     );
   }
 
-  Widget _rightInfoPanel(
+  Widget _castCrewSection(
     ThemeData theme,
     Series series,
     SeriesProvider provider,
@@ -387,82 +497,120 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
             .where((e) => e.trim().isNotEmpty)
             .map((e) => _CastAvatarItem(name: e, image: ''))
             .toList(growable: false);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          series.title,
-          style: TextStyle(
-            color: theme.canvasColor,
-            fontSize: 32,
-            fontWeight: FontWeight.w800,
-            height: 1.1,
+    final directors = detailsList(series.directorList);
+    return DetailsSection(
+      theme: theme,
+      title: "Cast & Crew",
+      icon: Icons.groups_2_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DetailsChipGroup(
+            theme: theme,
+            label: directors.length > 1 ? "Directors" : "Director",
+            values: directors,
+            icon: Icons.videocam_outlined,
           ),
-        ),
-        const SizedBox(height: 10),
-        _sectionLabel(theme, "Price / Rent"),
-        const SizedBox(height: 8),
-        Text(
-          _formatPrice(series.price),
-          style: TextStyle(
-            color: theme.canvasColor,
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 10),
-        _sectionLabel(theme, "Series Language"),
-        const SizedBox(height: 8),
-        _genreChip(theme, _seriesLanguage),
-        const SizedBox(height: 12),
-        _sectionLabel(theme, "Directors"),
-        const SizedBox(height: 8),
-        Text(
-          "${_joinOrNA(series.directorList)}",
-          style: TextStyle(
-            color: theme.canvasColor.withValues(alpha: 0.8),
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 10),
-        _sectionLabel(theme, "Cast And Crew"),
-        const SizedBox(height: 8),
-        _castRow(theme, castToShow),
-        const SizedBox(height: 12),
-        _sectionLabel(theme, "Genres"),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: series.genreList.isEmpty
-              ? [_genreChip(theme, "NA")]
-              : series.genreList.map((g) => _genreChip(theme, g)).toList(),
-        ),
-        const SizedBox(height: 12),
-        _sectionLabel(theme, "Description"),
-        const SizedBox(height: 8),
-        Text(
-          series.description,
-          maxLines: _showFullDescription ? null : 4,
-          overflow: _showFullDescription
-              ? TextOverflow.visible
-              : TextOverflow.ellipsis,
-          style: TextStyle(
-            color: theme.canvasColor.withValues(alpha: 0.85),
-            height: 1.45,
-          ),
-        ),
-        if (series.description.length > 150)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () {
-                setState(() => _showFullDescription = !_showFullDescription);
-              },
-              child: Text(_showFullDescription ? "Show less" : "Read more"),
+          if (directors.isEmpty) ...[
+            _sectionLabel(theme, "Directors"),
+            const SizedBox(height: 6),
+            Text(
+              _joinOrNA(series.directorList),
+              style: TextStyle(color: theme.canvasColor.withValues(alpha: 0.7)),
             ),
+            const SizedBox(height: 14),
+          ],
+          _sectionLabel(theme, "Cast And Crew"),
+          const SizedBox(height: 10),
+          _castRow(theme, castToShow),
+        ],
+      ),
+    );
+  }
+
+  Widget _seriesInfoSection(
+    ThemeData theme,
+    Series series,
+    List<SeasonBundle> seasons,
+  ) {
+    final content = widget.content;
+    final languages = detailsList(
+      (content.languageList ?? const []).map((e) => e.language),
+    );
+    final episodeCount = seasons.fold<int>(0, (n, s) => n + s.episodes.length);
+    return DetailsSection(
+      theme: theme,
+      title: "Series Information",
+      icon: Icons.info_outline,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DetailsInfoGrid(
+            theme: theme,
+            fields: [
+              DetailsField(
+                "Type",
+                ContentTypeValue.displayLabel(
+                    detailsText(series.type) ?? content.type),
+                icon: Icons.live_tv_outlined,
+              ),
+              DetailsField("Approval Status", detailsText(content.approvalStatus),
+                  icon: Icons.verified_user_outlined),
+              DetailsField("Price / Rent", _formatPrice(series.price),
+                  icon: Icons.currency_rupee),
+              DetailsField("Rental Duration", detailsText(content.rentlDuration),
+                  icon: Icons.timelapse),
+              DetailsField("Age Rating", detailsText(series.ageRating),
+                  icon: Icons.workspace_premium_outlined),
+              DetailsField(
+                "Rating",
+                series.ratings > 0 ? "${series.ratings} *" : null,
+                icon: Icons.star_outline,
+              ),
+              DetailsField(
+                "Rating Count",
+                series.ratingCount > 0 ? "${series.ratingCount}" : null,
+                icon: Icons.reviews_outlined,
+              ),
+              DetailsField("Release Date", detailsText(content.releaseDate),
+                  icon: Icons.event_outlined),
+              DetailsField("Seasons", "${seasons.length}",
+                  icon: Icons.layers_outlined),
+              DetailsField("Episodes", "$episodeCount",
+                  icon: Icons.video_library_outlined),
+              DetailsField("Production House", detailsText(content.mediaHouseName),
+                  icon: Icons.business_outlined),
+              DetailsField("Downloadable", detailsBool(content.isDownloadable),
+                  icon: Icons.download_outlined),
+              DetailsField("Featured", detailsBool(content.isFeatured),
+                  icon: Icons.auto_awesome_outlined),
+              DetailsField("Uploaded On", detailsEpoch(content.uploadDateTime),
+                  icon: Icons.cloud_upload_outlined),
+              DetailsField("Series ID", series.id > 0 ? "${series.id}" : null,
+                  icon: Icons.tag),
+            ],
           ),
-      ],
+          const SizedBox(height: 14),
+          DetailsChipGroup(
+            theme: theme,
+            label: "Languages",
+            values: languages,
+            icon: Icons.translate,
+          ),
+          DetailsChipGroup(
+            theme: theme,
+            label: "Audio Formats",
+            values: content.audioFormatList ?? const [],
+            icon: Icons.graphic_eq,
+          ),
+          DetailsChipGroup(
+            theme: theme,
+            label: "Subtitles",
+            values: content.subtitleLanguageList ?? const [],
+            icon: Icons.subtitles_outlined,
+          ),
+        ],
+      ),
     );
   }
 
@@ -765,7 +913,13 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      "S${bundle.season.seasonNumber ?? '-'}",
+                      [
+                        "S${bundle.season.seasonNumber ?? '-'}",
+                        if (detailsText(bundle.season.title) != null)
+                          bundle.season.title!.trim(),
+                      ].join(" • "),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: theme.canvasColor,
                         fontSize: 14,
@@ -774,7 +928,15 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      "${bundle.episodes.length} eps",
+                      [
+                        "${bundle.episodes.length} eps",
+                        if ((bundle.season.viewCount ?? 0) > 0)
+                          "${bundle.season.viewCount} views",
+                        if (detailsEpoch(bundle.season.releaseDate) != null)
+                          detailsEpoch(bundle.season.releaseDate)!,
+                      ].join(" • "),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: theme.canvasColor.withValues(alpha: 0.65),
                         fontSize: 12,
@@ -1035,6 +1197,7 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
   }
 
   Widget _episodeInfo(ThemeData theme, Episode ep, bool isPublished) {
+    final hasVideo = (ep.videoUrl ?? '').trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1056,37 +1219,68 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
             _metaChip(theme, Icons.visibility, "${ep.viewCount ?? 0} views"),
             _metaChip(
               theme,
+              hasVideo ? Icons.check_circle_outline : Icons.cloud_off_outlined,
+              hasVideo ? "Uploaded" : "Not Uploaded",
+              textColor: hasVideo ? Colors.green : Colors.orange,
+              iconColor: hasVideo ? Colors.green : Colors.orange,
+            ),
+            _metaChip(
+              theme,
               Icons.circle,
               isPublished ? "Published" : "Draft",
               textColor: isPublished ? Colors.green : Colors.redAccent,
               iconColor: isPublished ? Colors.green : Colors.redAccent,
             ),
+            if (ep.free == true)
+              _metaChip(theme, Icons.lock_open, "Free")
+            else if ((ep.amount ?? 0) > 0)
+              _metaChip(theme, Icons.currency_rupee, _formatPrice(ep.amount)),
+            if (detailsEpoch(ep.releaseDate) != null)
+              _metaChip(theme, Icons.event_outlined,
+                  detailsEpoch(ep.releaseDate)!),
+            if (detailsText(ep.uploadStatus) != null)
+              _metaChip(theme, Icons.cloud_queue_outlined,
+                  ep.uploadStatus!.trim()),
           ],
         ),
+        if (detailsText(ep.description) != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            ep.description!.trim(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: theme.canvasColor.withValues(alpha: 0.7),
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+        ],
       ],
     );
   }
 
   Widget _episodeActions(ThemeData theme, Episode ep) {
-    final isPublished = ep.active == true;
+    final hasVideo = (ep.videoUrl ?? '').trim().isNotEmpty;
     return Wrap(
       spacing: 2,
       runSpacing: 2,
       children: [
-        /*  IconButton(
-          tooltip: "Edit Episode",
-          icon: Icon(Icons.edit_outlined, color: theme.canvasColor),
-          onPressed: isPublished ? null : () => _editEpisode(ep),
-        ), */
-        // IconButton(
-        //   tooltip: "Delete Episode",
-        //   icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-        //   onPressed: isPublished ? null : () => _deleteEpisode(ep),
-        // ),
         IconButton(
           tooltip: "View Episode",
-          icon: Icon(Icons.visibility_outlined, color: theme.primaryColor),
+          icon: Icon(
+            Icons.visibility_outlined,
+            color: hasVideo ? theme.primaryColor : Colors.grey,
+          ),
           onPressed: () {
+            if (!hasVideo) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text("No video uploaded for this episode"),
+                ),
+              );
+              return;
+            }
             Navigator.push(
               context,
               MaterialPageRoute(
@@ -1299,23 +1493,6 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
     );
   }
 
-  Widget _genreChip(ThemeData theme, String genre) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: theme.primaryColor.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        genre,
-        style: TextStyle(
-          color: theme.primaryColor,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-
   Widget _dashboardButton(
     ThemeData theme, {
     required String label,
@@ -1394,24 +1571,7 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
     required Widget child,
     EdgeInsetsGeometry padding = const EdgeInsets.all(16),
   }) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: theme.cardColor.withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.dividerColor.withValues(alpha: 0.18),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
-            blurRadius: 16,
-            offset: const Offset(0, 8),
-          )
-        ],
-      ),
-      child: child,
-    );
+    return DetailsSurface(theme: theme, padding: padding, child: child);
   }
 
   Widget _posterFallback(ThemeData theme) {

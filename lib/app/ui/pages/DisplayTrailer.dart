@@ -5,10 +5,20 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:universal_html/html.dart' as html;
 
+import '../../config/routes/app_routes.dart';
+
 class TrailerPage extends StatefulWidget {
   final String trailerUrl;
 
-  const TrailerPage({super.key, required this.trailerUrl});
+  /// Shows a Back button over the player. Pass true when the page is pushed
+  /// full-screen; leave false where the player is embedded (tabs, dialogs).
+  final bool showBackButton;
+
+  const TrailerPage({
+    super.key,
+    required this.trailerUrl,
+    this.showBackButton = false,
+  });
 
   @override
   State<TrailerPage> createState() => _TrailerPageState();
@@ -24,6 +34,88 @@ class _TrailerPageState extends State<TrailerPage> with WidgetsBindingObserver {
   bool _isReady = false;
   bool _wasPlayingBeforeBackground = false;
   String? _errorMessage;
+
+  // HLS playlists returned by a just-completed upload are published only after
+  // the backend finishes transcoding; until then the CDN answers 403 (an XML
+  // body the browser cannot parse). While no media has loaded yet, a load
+  // error on an HLS URL is treated as "still processing" and retried.
+  static const int _maxProcessingRetries = 45; // ~14 minutes in total
+  bool _isProcessing = false;
+  bool _hasLoadedMedia = false;
+  int _processingRetries = 0;
+  int _loadGeneration = 0;
+  Timer? _retryTimer;
+
+  static bool _isHlsUrl(String url) =>
+      (Uri.tryParse(url)?.path ?? url).toLowerCase().endsWith('.m3u8');
+
+  static Duration _retryDelay(int attempt) =>
+      Duration(seconds: (5 + 5 * attempt).clamp(5, 20));
+
+  void _handleLoadError(String error) {
+    if (!mounted) return;
+    final url = widget.trailerUrl.trim();
+    if (!_hasLoadedMedia &&
+        _isHlsUrl(url) &&
+        _processingRetries < _maxProcessingRetries) {
+      final generation = _loadGeneration;
+      final delay = _retryDelay(_processingRetries);
+      _processingRetries++;
+      debugPrint('[TrailerPage] HLS not available yet ($error); '
+          'retry $_processingRetries/$_maxProcessingRetries in '
+          '${delay.inSeconds}s');
+      setState(() {
+        _isProcessing = true;
+        _errorMessage = null;
+      });
+      _retryTimer?.cancel();
+      _retryTimer = Timer(delay, () {
+        if (!mounted || generation != _loadGeneration) return;
+        _openMedia(url);
+      });
+      return;
+    }
+    setState(() {
+      _isProcessing = false;
+      _errorMessage = _isHlsUrl(url) && !_hasLoadedMedia
+          ? 'This video is not available yet. It may still be processing '
+              'after upload. Please try again in a few minutes.'
+          : error;
+    });
+  }
+
+  Future<void> _openMedia(String url) async {
+    try {
+      await _player.open(Media(url), play: false);
+      if (!mounted) return;
+      setState(() => _isReady = true);
+    } catch (_) {
+      _handleLoadError('Unable to load the media. Please try again.');
+    }
+  }
+
+  /// Restarts loading [url] from scratch (new source or manual retry).
+  void _resetLoadState() {
+    _retryTimer?.cancel();
+    _loadGeneration++;
+    _processingRetries = 0;
+    _hasLoadedMedia = false;
+    _isProcessing = false;
+  }
+
+  void _retryNow() {
+    final url = widget.trailerUrl.trim();
+    _resetLoadState();
+    setState(() {
+      _errorMessage = null;
+      _isReady = false;
+    });
+    if (_hasPlayer) {
+      _openMedia(url);
+    } else {
+      _initializePlayer();
+    }
+  }
 
   @override
   void initState() {
@@ -57,11 +149,17 @@ class _TrailerPageState extends State<TrailerPage> with WidgetsBindingObserver {
       _hasPlayer = true;
 
       _subscriptions.add(
-        _player.stream.error.listen((error) {
-          if (!mounted) return;
-          setState(() {
-            _errorMessage = error;
-          });
+        _player.stream.error.listen(_handleLoadError),
+      );
+
+      _subscriptions.add(
+        _player.stream.duration.listen((duration) {
+          if (duration <= Duration.zero || !mounted) return;
+          _hasLoadedMedia = true;
+          if (_isProcessing) {
+            _retryTimer?.cancel();
+            setState(() => _isProcessing = false);
+          }
         }),
       );
 
@@ -73,17 +171,55 @@ class _TrailerPageState extends State<TrailerPage> with WidgetsBindingObserver {
 
       // media_kit keeps compatibility with MP4, HLS (.m3u8), DASH, audio-only
       // URLs, embedded subtitle tracks, and remote HTTP/HTTPS media.
-      await _player.open(Media(url), play: false);
       await _player.setVolume(100);
-      if (!mounted) return;
-      setState(() {
-        _isReady = true;
-      });
+      await _openMedia(url);
     } catch (error) {
       if (!mounted) return;
       setState(() {
       _errorMessage = 'Unable to load the media. Please try again.';
       });
+    }
+  }
+
+  /// A new URL (e.g. after a trailer was replaced) must load the new media
+  /// instead of continuing to play the previous one.
+  @override
+  void didUpdateWidget(covariant TrailerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final url = widget.trailerUrl.trim();
+    if (url == oldWidget.trailerUrl.trim()) return;
+    _resetLoadState();
+    if (!_hasPlayer) {
+      setState(() => _errorMessage = null);
+      _initializePlayer();
+      return;
+    }
+    _reloadMedia(url);
+  }
+
+  Future<void> _reloadMedia(String url) async {
+    if (url.isEmpty) {
+      await _player.stop();
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Video URL is not available.');
+      return;
+    }
+    setState(() {
+      _isReady = false;
+      _errorMessage = null;
+    });
+    await _player.stop();
+    await _openMedia(url);
+  }
+
+  /// Back to the previous screen (its state is preserved); when the page was
+  /// opened without a previous screen, go to the content home instead.
+  void _goBack() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      navigator.pushNamedAndRemoveUntil(AppRoutes.home, (_) => false);
     }
   }
 
@@ -148,6 +284,7 @@ class _TrailerPageState extends State<TrailerPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _retryTimer?.cancel();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -162,18 +299,57 @@ class _TrailerPageState extends State<TrailerPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    final body = Column(
+      children: [
+        Expanded(
+          child: Center(
+            child: _buildPlayerSurface(theme),
+          ),
+        ),
+        Offstage(child: _buildControlBar(theme)),
+      ],
+    );
+
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Column(
-        children: [
-          Expanded(
-            child: Center(
-              child: _buildPlayerSurface(theme),
-            ),
-          ),
-          Offstage(child: _buildControlBar(theme)),
-        ],
-      ),
+      body: widget.showBackButton
+          ? Stack(
+              children: [
+                Positioned.fill(child: body),
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Material(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      shape: const StadiumBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: _goBack,
+                        child: const Padding(
+                          padding: EdgeInsets.fromLTRB(10, 8, 16, 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.arrow_back, color: Colors.white),
+                              SizedBox(width: 6),
+                              Text(
+                                'Back',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : body,
     );
   }
 
@@ -181,10 +357,43 @@ class _TrailerPageState extends State<TrailerPage> with WidgetsBindingObserver {
     if (_errorMessage != null) {
       return Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(
-          _errorMessage!,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _errorMessage!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white),
+            ),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: _retryNow,
+              icon: const Icon(Icons.refresh, color: Colors.white),
+              label: const Text(
+                'Try again',
+                style: TextStyle(color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_isProcessing) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: theme.primaryColor),
+            const SizedBox(height: 16),
+            const Text(
+              'Video is still processing after upload.\n'
+              'It will start automatically when it is ready.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white),
+            ),
+          ],
         ),
       );
     }
