@@ -94,7 +94,7 @@ class WalletProvider extends ChangeNotifier {
     }
   }
 
-    List<MovieTransaction> movieTransactions = const [];
+  List<MovieTransaction> movieTransactions = const [];
   bool isLoadingMovieTransactions = false;
 
   Future<void> loadMovieTransactions() async {
@@ -112,7 +112,7 @@ class WalletProvider extends ChangeNotifier {
     }
   }
 
-Future<bool> withdraw(WalletWithdrawRequest request) async {
+  Future<bool> withdraw(WalletWithdrawRequest request) async {
     if (isWithdrawing) return false;
     isWithdrawing = true;
     withdrawError = null;
@@ -148,8 +148,7 @@ Future<bool> withdraw(WalletWithdrawRequest request) async {
     await loadTransactions(page: 0);
   }
 
-  Future<void> resetFilter() =>
-      applyFilter(const WalletTransactionFilter());
+  Future<void> resetFilter() => applyFilter(const WalletTransactionFilter());
 
   Future<void> changePageSize(int value) =>
       loadTransactions(page: 0, pageSize: value);

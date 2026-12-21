@@ -1,7 +1,8 @@
 import 'package:intl/intl.dart';
 
 class CurrencyFormatter {
-  static String format(dynamic value, {String symbol = '₹', bool showSymbol = true}) {
+  static String format(dynamic value,
+      {String symbol = '₹', bool showSymbol = true}) {
     return formatCurrency(value, symbol: symbol, showSymbol: showSymbol);
   }
 
@@ -37,17 +38,23 @@ String formatAmount(
   bool showSymbol = true,
 }) {
   if (value == null) {
-    return showSymbol && symbol.isNotEmpty ? '$symbol${symbol.endsWith(' ') ? '0' : '0'}' : '0';
+    return showSymbol && symbol.isNotEmpty
+        ? '$symbol${symbol.endsWith(' ') ? '0' : '0'}'
+        : '0';
   }
 
   final str = value.toString().trim();
   if (str.isEmpty || str.toLowerCase() == 'null') {
-    return showSymbol && symbol.isNotEmpty ? '$symbol${symbol.endsWith(' ') ? '0' : '0'}' : '0';
+    return showSymbol && symbol.isNotEmpty
+        ? '$symbol${symbol.endsWith(' ') ? '0' : '0'}'
+        : '0';
   }
 
   // If value is num and not finite (NaN / Infinity)
   if (value is num && !value.isFinite) {
-    return showSymbol && symbol.isNotEmpty ? '$symbol${symbol.endsWith(' ') ? '0' : '0'}' : '0';
+    return showSymbol && symbol.isNotEmpty
+        ? '$symbol${symbol.endsWith(' ') ? '0' : '0'}'
+        : '0';
   }
 
   String raw = str;
@@ -61,7 +68,9 @@ String formatAmount(
       raw.toLowerCase().startsWith('rs ')) {
     final spaceIdx = raw.indexOf(' ');
     effectiveSymbol = spaceIdx != -1 ? raw.substring(0, spaceIdx + 1) : 'Rs ';
-    raw = spaceIdx != -1 ? raw.substring(spaceIdx + 1).trim() : raw.substring(3).trim();
+    raw = spaceIdx != -1
+        ? raw.substring(spaceIdx + 1).trim()
+        : raw.substring(3).trim();
   } else if (raw.toLowerCase().startsWith('rs')) {
     effectiveSymbol = 'Rs ';
     raw = raw.substring(2).trim();

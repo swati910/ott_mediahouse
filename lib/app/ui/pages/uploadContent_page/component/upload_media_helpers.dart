@@ -193,15 +193,22 @@ class UploadMediaHelpers {
                                   ),
                                   if (isUploaded) ...[
                                     const SizedBox(width: 8),
-                                    if (mediaUrl != null && mediaUrl.isNotEmpty) ...[
+                                    if (mediaUrl != null &&
+                                        mediaUrl.isNotEmpty) ...[
                                       InkWell(
                                         onTap: () {
                                           if (isVideo) {
                                             UploadMediaHelpers.showVideoPreview(
-                                                context, mediaUrl, label, selectedThemeData);
+                                                context,
+                                                mediaUrl,
+                                                label,
+                                                selectedThemeData);
                                           } else {
                                             UploadMediaHelpers.showImagePreview(
-                                                context, mediaUrl, label, selectedThemeData);
+                                                context,
+                                                mediaUrl,
+                                                label,
+                                                selectedThemeData);
                                           }
                                         },
                                         child: Container(
@@ -209,7 +216,8 @@ class UploadMediaHelpers {
                                               horizontal: 8, vertical: 5),
                                           decoration: BoxDecoration(
                                             color: Colors.blue,
-                                            borderRadius: BorderRadius.circular(6),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
                                           ),
                                           child: const Text(
                                             "View",
@@ -228,11 +236,14 @@ class UploadMediaHelpers {
                                         if (label == "Movie File" ||
                                             label == "Trailer File" ||
                                             label == "Teaser File") {
-                                          await provider.uploadVideoByLabel(label);
+                                          await provider
+                                              .uploadVideoByLabel(label);
                                         } else if (label.contains("Audio")) {
-                                          await provider.pickAudioFile(context, label);
+                                          await provider.pickAudioFile(
+                                              context, label);
                                         } else {
-                                          await provider.pickImage(label, context);
+                                          await provider.pickImage(
+                                              label, context);
                                         }
                                       },
                                       child: Container(
@@ -240,7 +251,8 @@ class UploadMediaHelpers {
                                             horizontal: 8, vertical: 5),
                                         decoration: BoxDecoration(
                                           color: selectedThemeData.primaryColor,
-                                          borderRadius: BorderRadius.circular(6),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
                                         ),
                                         child: const Text(
                                           "Replace",
@@ -255,16 +267,22 @@ class UploadMediaHelpers {
                                     const SizedBox(width: 6),
                                     InkWell(
                                       onTap: () async {
-                                        final confirmed = await UploadMediaHelpers.confirmDeleteMedia(context, label);
+                                        final confirmed =
+                                            await UploadMediaHelpers
+                                                .confirmDeleteMedia(
+                                                    context, label);
                                         if (!confirmed) return;
-                                        await UploadMediaHelpers.deleteMediaByLabel(label, provider, context: context);
+                                        await UploadMediaHelpers
+                                            .deleteMediaByLabel(label, provider,
+                                                context: context);
                                       },
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 8, vertical: 5),
                                         decoration: BoxDecoration(
                                           color: Colors.red,
-                                          borderRadius: BorderRadius.circular(6),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
                                         ),
                                         child: const Text(
                                           "Delete",
@@ -286,38 +304,44 @@ class UploadMediaHelpers {
             ),
             if (label == "Teaser File" &&
                 provider.activeTeaserProgressInfo != null &&
-                provider.activeTeaserProgressInfo!.state != MultipartUploadState.idle) ...[
+                provider.activeTeaserProgressInfo!.state !=
+                    MultipartUploadState.idle) ...[
               const SizedBox(height: 12),
               MultipartUploadProgressWidget(
                 info: provider.activeTeaserProgressInfo!,
                 onPause: () => provider.pauseTeaserMultipartUpload(),
                 onResume: () => provider.resumeTeaserMultipartUpload(),
                 onRetry: () => provider.retryTeaserMultipartUpload(),
-                onAbort: () => provider.abortTeaserMultipartUpload(context: context),
+                onAbort: () =>
+                    provider.abortTeaserMultipartUpload(context: context),
               ),
             ],
             if (label == "Trailer File" &&
                 provider.activeTrailerProgressInfo != null &&
-                provider.activeTrailerProgressInfo!.state != MultipartUploadState.idle) ...[
+                provider.activeTrailerProgressInfo!.state !=
+                    MultipartUploadState.idle) ...[
               const SizedBox(height: 12),
               MultipartUploadProgressWidget(
                 info: provider.activeTrailerProgressInfo!,
                 onPause: () => provider.pauseTrailerMultipartUpload(),
                 onResume: () => provider.resumeTrailerMultipartUpload(),
                 onRetry: () => provider.retryTrailerMultipartUpload(),
-                onAbort: () => provider.abortTrailerMultipartUpload(context: context),
+                onAbort: () =>
+                    provider.abortTrailerMultipartUpload(context: context),
               ),
             ],
             if ((label == "Movie File" || label == "Video File") &&
                 provider.activePrimaryProgressInfo != null &&
-                provider.activePrimaryProgressInfo!.state != MultipartUploadState.idle) ...[
+                provider.activePrimaryProgressInfo!.state !=
+                    MultipartUploadState.idle) ...[
               const SizedBox(height: 12),
               MultipartUploadProgressWidget(
                 info: provider.activePrimaryProgressInfo!,
                 onPause: () => provider.pausePrimaryMultipartUpload(),
                 onResume: () => provider.resumePrimaryMultipartUpload(),
                 onRetry: () => provider.retryPrimaryMultipartUpload(),
-                onAbort: () => provider.abortPrimaryMultipartUpload(context: context),
+                onAbort: () =>
+                    provider.abortPrimaryMultipartUpload(context: context),
               ),
             ],
           ],
@@ -330,8 +354,8 @@ class UploadMediaHelpers {
   /// language tile writing its own field). When omitted, the legacy
   /// label-based upload is used. [isBusy] shows a loading overlay and
   /// disables Replace while that image is being replaced.
-  static Widget buildImagePreview(String imageUrl, String label,
-      ThemeData themeData, BuildContext context,
+  static Widget buildImagePreview(
+      String imageUrl, String label, ThemeData themeData, BuildContext context,
       {VoidCallback? onReplace, bool isBusy = false}) {
     return Container(
       // A new URL yields a new image (no stale preview after Replace).
@@ -583,7 +607,8 @@ class UploadMediaHelpers {
         if (url.isNotEmpty) return formatPlayableVideoUrl(url);
         if (kIsWeb && provider.trailerSelectedFile != null) {
           try {
-            return html.Url.createObjectUrlFromBlob(provider.trailerSelectedFile!);
+            return html.Url.createObjectUrlFromBlob(
+                provider.trailerSelectedFile!);
           } catch (_) {}
         }
         return null;
@@ -592,7 +617,8 @@ class UploadMediaHelpers {
         if (url.isNotEmpty) return formatPlayableVideoUrl(url);
         if (kIsWeb && provider.teaserSelectedFile != null) {
           try {
-            return html.Url.createObjectUrlFromBlob(provider.teaserSelectedFile!);
+            return html.Url.createObjectUrlFromBlob(
+                provider.teaserSelectedFile!);
           } catch (_) {}
         }
         return null;
@@ -602,7 +628,8 @@ class UploadMediaHelpers {
         if (url.isNotEmpty) return formatPlayableVideoUrl(url);
         if (kIsWeb && provider.primarySelectedFile != null) {
           try {
-            return html.Url.createObjectUrlFromBlob(provider.primarySelectedFile!);
+            return html.Url.createObjectUrlFromBlob(
+                provider.primarySelectedFile!);
           } catch (_) {}
         }
         return null;
@@ -619,7 +646,8 @@ class UploadMediaHelpers {
   ) {
     final formattedUrl = formatPlayableVideoUrl(videoUrl);
     if (formattedUrl.isEmpty) {
-      CustomToast.show(context, "No video available to preview", isSuccess: false);
+      CustomToast.show(context, "No video available to preview",
+          isSuccess: false);
       return;
     }
     showDialog(
@@ -628,7 +656,8 @@ class UploadMediaHelpers {
       builder: (BuildContext dialogContext) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           child: Container(
             constraints: BoxConstraints(
               maxHeight: MediaQuery.of(dialogContext).size.height * 0.85,
@@ -649,7 +678,8 @@ class UploadMediaHelpers {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
                     color: Colors.black.withOpacity(0.9),
                     borderRadius: const BorderRadius.only(
@@ -741,7 +771,8 @@ class UploadMediaHelpers {
     }
   }
 
-  static Future<bool> confirmDeleteMedia(BuildContext context, String label) async {
+  static Future<bool> confirmDeleteMedia(
+      BuildContext context, String label) async {
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
@@ -771,7 +802,8 @@ class UploadMediaHelpers {
     switch (label) {
       case "Trailer File":
         if (provider.trailerUploadTask != null &&
-            provider.trailerUploadTask!.state != MultipartUploadState.completed &&
+            provider.trailerUploadTask!.state !=
+                MultipartUploadState.completed &&
             provider.trailerUploadTask!.state != MultipartUploadState.aborted) {
           await provider.trailerUploadTask!.abort();
         }
@@ -788,7 +820,8 @@ class UploadMediaHelpers {
         break;
       case "Teaser File":
         if (provider.teaserUploadTask != null &&
-            provider.teaserUploadTask!.state != MultipartUploadState.completed &&
+            provider.teaserUploadTask!.state !=
+                MultipartUploadState.completed &&
             provider.teaserUploadTask!.state != MultipartUploadState.aborted) {
           await provider.teaserUploadTask!.abort();
         }
@@ -806,7 +839,8 @@ class UploadMediaHelpers {
       case "Movie File":
       case "Video File":
         if (provider.primaryUploadTask != null &&
-            provider.primaryUploadTask!.state != MultipartUploadState.completed &&
+            provider.primaryUploadTask!.state !=
+                MultipartUploadState.completed &&
             provider.primaryUploadTask!.state != MultipartUploadState.aborted) {
           await provider.primaryUploadTask!.abort();
         }

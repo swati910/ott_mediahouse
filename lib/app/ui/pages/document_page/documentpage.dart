@@ -82,6 +82,7 @@ class _DocumentsPageState extends State<DocumentsPage> {
                 // Proceed with document removal
                 await provider.clearController(title);
                 await provider.updateMediaHouseDocument();
+                if (!mounted) return;
                 setState(() {
                   provider.uploadedDocuments[docType]?['file'] = null;
                   provider.uploadedDocuments[docType]?['fileName'] = '';
@@ -145,11 +146,19 @@ class _DocumentsPageState extends State<DocumentsPage> {
                       return GridView.builder(
                         physics: const BouncingScrollPhysics(),
                         itemCount: keys.length,
+                        // Card height = 16:9 preview + text/button area, so
+                        // the content always fits (an aspect ratio left
+                        // cards too short at some widths).
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: crossAxisCount,
                           crossAxisSpacing: 14,
                           mainAxisSpacing: 14,
-                          childAspectRatio: width < 500 ? 1.05 : 1.2,
+                          mainAxisExtent: (width - 14 * (crossAxisCount - 1)) /
+                                  crossAxisCount /
+                                  16 *
+                                  9 +
+                              28 +
+                              150,
                         ),
                         itemBuilder: (context, index) {
                           final docType = keys[index];

@@ -147,7 +147,7 @@ class _OtpVerificationPageState extends State<OtpVerificationPage> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: selectedThemeData.canvasColor,
+                          color: Colors.white,
                         ),
                       ),
               ),
@@ -210,9 +210,12 @@ class _OtpVerificationPageState extends State<OtpVerificationPage> {
               apiMessage: result['message']?.toString(),
               fallbackMessage: 'Signed in successfully.'),
           isSuccess: true);
-      Navigator.pushReplacement(
+      // The dashboard becomes the only route: Back must never return to
+      // the login/OTP screens of a signed-in session.
+      Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (context) => NavigationPage()),
+        (_) => false,
       );
     } else {
       CustomToast.show(

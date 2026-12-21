@@ -321,7 +321,7 @@ class _ShortsPageState extends State<ShortsPage> {
         IconButton(
           tooltip: 'Refresh',
           onPressed: _loadShortsFromFilters,
-          icon: const Icon(Icons.refresh_rounded),
+          icon: Icon(Icons.refresh_rounded, color: theme.canvasColor),
         )
       ],
     );
@@ -555,9 +555,10 @@ class _ShortsPageState extends State<ShortsPage> {
               behavior: SnackBarBehavior.floating,
             ),
           );
-
-          _loadShortsFromFilters();
         }
+        // Reload with the current filters after any visit: the series may
+        // have been edited (title/poster) or had parts added.
+        if (mounted) _loadShortsFromFilters();
       },
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),

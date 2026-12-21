@@ -88,8 +88,9 @@ class ReportAndDataObject {
       );
 
   Map<String, dynamic> toJson() => {
-        "releasedDate":
-            releasedDate == null ? null : "${releasedDate!.year.toString().padLeft(4, '0')}-${releasedDate!.month.toString().padLeft(2, '0')}-${releasedDate!.day.toString().padLeft(2, '0')}",
+        "releasedDate": releasedDate == null
+            ? null
+            : "${releasedDate!.year.toString().padLeft(4, '0')}-${releasedDate!.month.toString().padLeft(2, '0')}-${releasedDate!.day.toString().padLeft(2, '0')}",
         "percentageMediaHouse": price,
         "revenue": revenue,
         "netRevenue": netRevenue,

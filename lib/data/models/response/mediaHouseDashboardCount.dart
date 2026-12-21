@@ -85,34 +85,72 @@ class MediaHouseDashboardData {
   int? get approvedContent => liveContent;
   int? get upcomingContentCount => upcomingContent;
   int? get pendingContentCount => pendingContent;
-  double? get viewRevenue => finalProductionHouseRevenue ?? productionHouseRevenue ?? netRevenue;
-  double? get mediaHouseNetRevenue => finalProductionHouseRevenue ?? productionHouseRevenue ?? netRevenue;
+  double? get viewRevenue =>
+      finalProductionHouseRevenue ?? productionHouseRevenue ?? netRevenue;
+  double? get mediaHouseNetRevenue =>
+      finalProductionHouseRevenue ?? productionHouseRevenue ?? netRevenue;
   double? get mediaHouseGrossRevenue => customerPayment ?? baseAmountAfterGST;
 
   factory MediaHouseDashboardData.fromJson(Map<String, dynamic> json) =>
       MediaHouseDashboardData(
-        liveContent: _readNullableInt(json["Live Content"] ?? json["liveContent"] ?? json["Approved Content"]),
-        walletAmount: _readNullableDouble(json["Wallet Amount"] ?? json["walletAmount"]),
-        upcomingContent: _readNullableInt(json["Upcoming Content"] ?? json["upcomingContent"] ?? json["Upcoming Content Count"]),
-        pendingContent: _readNullableInt(json["Pending Content"] ?? json["pendingContent"] ?? json["Pending Content Count"]),
+        liveContent: _readNullableInt(json["Live Content"] ??
+            json["liveContent"] ??
+            json["Approved Content"]),
+        walletAmount:
+            _readNullableDouble(json["Wallet Amount"] ?? json["walletAmount"]),
+        upcomingContent: _readNullableInt(json["Upcoming Content"] ??
+            json["upcomingContent"] ??
+            json["Upcoming Content Count"]),
+        pendingContent: _readNullableInt(json["Pending Content"] ??
+            json["pendingContent"] ??
+            json["Pending Content Count"]),
         totalViews: _readNullableInt(json["Total Views"] ?? json["totalViews"]),
-        productionHouseName: json["Production House Name"]?.toString() ?? json["productionHouseName"]?.toString(),
-        purchaseCount: _readNullableInt(json["Purchase Count"] ?? json["purchaseCount"]),
-        customerPayment: _readNullableDouble(json["Customer Payment"] ?? json["customerPayment"] ?? json["mediaHouseGrossRevenue"]),
-        gstCharges: _readNullableDouble(json["GST Charges"] ?? json["gstCharges"] ?? json["gstAmount"]),
-        baseAmountAfterGST: _readNullableDouble(json["Base Amount After GST"] ?? json["baseAmountAfterGST"] ?? json["baseAmount"]),
-        paymentGatewayFees: _readNullableDouble(json["Payment Gateway Fees"] ?? json["paymentGatewayFees"] ?? json["gatewayFee"]),
-        netRevenue: _readNullableDouble(json["Net Revenue"] ?? json["netRevenue"] ?? json["mediaHouseNetRevenue"] ?? json["viewRevenue"]),
-        platformRevenue: _readNullableDouble(json["Platform Revenue"] ?? json["platformRevenue"] ?? json["adminRevenueShare"]),
-        productionHouseRevenue: _readNullableDouble(json["Production House Revenue"] ?? json["productionHouseRevenue"] ?? json["mediaHouseRevenueShare"] ?? json["mediaHouseGrossRevenue"]),
+        productionHouseName: json["Production House Name"]?.toString() ??
+            json["productionHouseName"]?.toString(),
+        purchaseCount:
+            _readNullableInt(json["Purchase Count"] ?? json["purchaseCount"]),
+        customerPayment: _readNullableDouble(json["Customer Payment"] ??
+            json["customerPayment"] ??
+            json["mediaHouseGrossRevenue"]),
+        gstCharges: _readNullableDouble(
+            json["GST Charges"] ?? json["gstCharges"] ?? json["gstAmount"]),
+        baseAmountAfterGST: _readNullableDouble(json["Base Amount After GST"] ??
+            json["baseAmountAfterGST"] ??
+            json["baseAmount"]),
+        paymentGatewayFees: _readNullableDouble(json["Payment Gateway Fees"] ??
+            json["paymentGatewayFees"] ??
+            json["gatewayFee"]),
+        netRevenue: _readNullableDouble(json["Net Revenue"] ??
+            json["netRevenue"] ??
+            json["mediaHouseNetRevenue"] ??
+            json["viewRevenue"]),
+        platformRevenue: _readNullableDouble(json["Platform Revenue"] ??
+            json["platformRevenue"] ??
+            json["adminRevenueShare"]),
+        productionHouseRevenue: _readNullableDouble(
+            json["Production House Revenue"] ??
+                json["productionHouseRevenue"] ??
+                json["mediaHouseRevenueShare"] ??
+                json["mediaHouseGrossRevenue"]),
         tax: _readNullableDouble(json["tax"] ?? json["Tax"]),
-        paymentGatewayFee: _readNullableDouble(json["Payment Gateway Fee"] ?? json["paymentGatewayFee"]),
+        paymentGatewayFee: _readNullableDouble(
+            json["Payment Gateway Fee"] ?? json["paymentGatewayFee"]),
         finalProductionHouseRevenue: _readNullableDouble(
-          json["Final Production House Revenue"] ?? json["finalProductionHouseRevenue"] ?? json["Production House Revenue"] ?? json["productionHouseRevenue"] ?? json["mediaHouseNetRevenue"] ?? json["viewRevenue"],
+          json["Final Production House Revenue"] ??
+              json["finalProductionHouseRevenue"] ??
+              json["Production House Revenue"] ??
+              json["productionHouseRevenue"] ??
+              json["mediaHouseNetRevenue"] ??
+              json["viewRevenue"],
         ),
-        promoterRevenue: _readNullableDouble(json["promoterRevenue"] ?? json["Promoter Revenue"]),
-        totalContentCount: _readNullableInt(json["totalContentCount"] ?? json["Total Content Count"] ?? json["liveContent"] ?? json["Live Content"]),
-        rejectedContentCount: _readNullableInt(json["Rejected Content Count"] ?? json["rejectedContentCount"]),
+        promoterRevenue: _readNullableDouble(
+            json["promoterRevenue"] ?? json["Promoter Revenue"]),
+        totalContentCount: _readNullableInt(json["totalContentCount"] ??
+            json["Total Content Count"] ??
+            json["liveContent"] ??
+            json["Live Content"]),
+        rejectedContentCount: _readNullableInt(
+            json["Rejected Content Count"] ?? json["rejectedContentCount"]),
       );
 
   Map<String, dynamic> toJson() => {

@@ -24,12 +24,21 @@ class CustomToast {
     _lastShownAt = now;
     final overlay = Overlay.of(context);
     final entry = OverlayEntry(
+      // Right-aligned as before, but never wider than the screen: long
+      // messages wrap instead of running off the left edge on phones.
       builder: (context) => Positioned(
         top: 50,
         right: 16,
-        child: _ToastWidget(
-          message: safeMessage,
-          isSuccess: isSuccess,
+        left: 16,
+        child: Align(
+          alignment: Alignment.topRight,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: _ToastWidget(
+              message: safeMessage,
+              isSuccess: isSuccess,
+            ),
+          ),
         ),
       ),
     );
@@ -106,9 +115,11 @@ class __ToastWidgetState extends State<_ToastWidget>
                 color: Colors.white,
               ),
               const SizedBox(width: 8),
-              Text(
-                widget.message,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
+              Flexible(
+                child: Text(
+                  widget.message,
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                ),
               ),
             ],
           ),

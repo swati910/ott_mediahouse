@@ -66,61 +66,62 @@ class UploadFormHelpers {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: themeData.dividerColor),
           ),
-      child: TextFormField(
-        cursorColor: themeData.primaryColor,
-        controller: provider.releaseDateController,
-        readOnly: true,
-        onTap: () async {
-          final firstDate = DateTime(1900);
-          final lastDate = DateTime(9900);
-          final selectedDate =
-              DateTime.tryParse(provider.releaseDateController.text.trim());
-          final initialDate =
-              selectedDate != null && selectedDate.weekday == DateTime.friday
+          child: TextFormField(
+            cursorColor: themeData.primaryColor,
+            controller: provider.releaseDateController,
+            readOnly: true,
+            onTap: () async {
+              final firstDate = DateTime(1900);
+              final lastDate = DateTime(9900);
+              final selectedDate =
+                  DateTime.tryParse(provider.releaseDateController.text.trim());
+              final initialDate = selectedDate != null &&
+                      selectedDate.weekday == DateTime.friday
                   ? selectedDate
                   : _nextFriday(DateTime.now());
 
-          DateTime? pickedDate = await showDatePicker(
-            context: context, // Use the passed context
-            initialDate: initialDate.isAfter(lastDate) ? lastDate : initialDate,
-            firstDate: firstDate,
-            lastDate: lastDate,
-            selectableDayPredicate: (day) => day.weekday == DateTime.friday,
-          );
-          if (pickedDate != null) {
-            onDateSelected(pickedDate);
-          }
-        },
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: themeData.cardColor,
-          hintText: "Select Release Date",
-          hintStyle: TextStyle(
-            color: themeData.canvasColor.withOpacity(0.6),
-            fontSize: 14,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
-          ),
-          suffixIcon: Container(
-            margin: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: themeData.primaryColor.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              Icons.calendar_today,
-              color: themeData.primaryColor,
-              size: 20,
+              DateTime? pickedDate = await showDatePicker(
+                context: context, // Use the passed context
+                initialDate:
+                    initialDate.isAfter(lastDate) ? lastDate : initialDate,
+                firstDate: firstDate,
+                lastDate: lastDate,
+                selectableDayPredicate: (day) => day.weekday == DateTime.friday,
+              );
+              if (pickedDate != null) {
+                onDateSelected(pickedDate);
+              }
+            },
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: themeData.cardColor,
+              hintText: "Select Release Date",
+              hintStyle: TextStyle(
+                color: themeData.canvasColor.withOpacity(0.6),
+                fontSize: 14,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+              suffixIcon: Container(
+                margin: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: themeData.primaryColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  Icons.calendar_today,
+                  color: themeData.primaryColor,
+                  size: 20,
+                ),
+              ),
             ),
           ),
         ),
-      ),
-    ),
-  ],
-);
-}
+      ],
+    );
+  }
 
   static Widget buildModernDropdownField(
     String label,
@@ -147,6 +148,8 @@ class UploadFormHelpers {
             border: Border.all(color: themeData.dividerColor),
           ),
           child: DropdownButtonFormField<String>(
+            // Long labels/values ellipsize instead of overflowing on phones.
+            isExpanded: true,
             value: () {
               String? val;
               if (label == "Age Rating") {

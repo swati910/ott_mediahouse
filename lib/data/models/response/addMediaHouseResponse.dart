@@ -19,7 +19,3 @@ class AddMediaHouseResponse {
     return data;
   }
 }
-
-
-
-

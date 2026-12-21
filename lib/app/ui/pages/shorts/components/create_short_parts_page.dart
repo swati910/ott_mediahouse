@@ -1,3 +1,5 @@
+import '../../../../core/upload/s3_multipart_upload_service.dart';
+import '../../../widget/multipart_upload_progress_widget.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' as io;
@@ -6,6 +8,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'add_short_master.dart';
 import 'package:media_house/app/core/auth/auth_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_house/app/core/constant/api_constant.dart';
@@ -14,7 +17,6 @@ import 'package:media_house/app/provider/shorts_provider.dart';
 import 'package:media_house/app/widget/show_toast.dart';
 import 'package:provider/provider.dart';
 import 'package:universal_html/html.dart' as html;
-import '../../../widget/multipart_upload_progress_widget.dart';
 
 import '../../../../../data/models/response/content_image_upload_response.dart';
 import '../../../../../data/models/response/video_upload_response.dart';
@@ -23,7 +25,13 @@ class CreateShortPartsDialog extends StatefulWidget {
   final int shortId;
   final int totalParts;
   final int existingPartCount;
-  final int defaultCoins;
+
+  /// partNumber of every part that already exists. When given, new drafts
+  /// fill the missing numbers (e.g. a deleted part 2) instead of continuing
+  /// from the count, which produced duplicate part numbers after a delete.
+  final List<int> existingPartNumbers;
+  /// Default price per part (the series' coins per part); may be decimal.
+  final num defaultCoins;
   final String masterTitle;
   final String masterDescription;
 
@@ -32,10 +40,32 @@ class CreateShortPartsDialog extends StatefulWidget {
     required this.shortId,
     required this.totalParts,
     required this.existingPartCount,
+    this.existingPartNumbers = const [],
     required this.defaultCoins,
     required this.masterTitle,
     required this.masterDescription,
   });
+
+  /// Part numbers to create: the numbers in 1..totalParts not used by an
+  /// existing part, lowest first.
+  @visibleForTesting
+  static List<int> pendingPartNumbers({
+    required int totalParts,
+    required int existingPartCount,
+    List<int> existingPartNumbers = const [],
+  }) {
+    if (existingPartNumbers.isEmpty) {
+      final remaining = totalParts - existingPartCount;
+      return [for (var i = 0; i < remaining; i++) existingPartCount + i + 1];
+    }
+    final taken = existingPartNumbers.where((n) => n > 0).toSet();
+    final needed = totalParts - existingPartNumbers.length;
+    final numbers = <int>[];
+    for (var n = 1; numbers.length < needed && n <= totalParts + needed; n++) {
+      if (!taken.contains(n)) numbers.add(n);
+    }
+    return numbers;
+  }
 
   @override
   State<CreateShortPartsDialog> createState() => _CreateShortPartsDialogState();
@@ -44,31 +74,78 @@ class CreateShortPartsDialog extends StatefulWidget {
 class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
   final _formKey = GlobalKey<FormState>();
   late final List<_ShortPartDraft> _partDrafts;
+  final List<_ShortPartDraft> _savedDrafts = [];
   bool _isSubmitting = false;
+
+  /// True once at least one part was created in this dialog, so closing it
+  /// still makes the series page reload.
+  bool _savedAny = false;
   String? _lastUploadError;
 
-  int get _remainingParts => widget.totalParts - widget.existingPartCount;
+  int get _remainingParts => _partDrafts.length;
 
   @override
   void initState() {
     super.initState();
-    _partDrafts = List<_ShortPartDraft>.generate(
-      _remainingParts > 0 ? _remainingParts : 0,
-      (index) => _ShortPartDraft(
-        partNumber: widget.existingPartCount + index + 1,
-        title: widget.masterTitle,
-        description: widget.masterDescription,
-        coins: widget.defaultCoins.toString(),
-      ),
-    );
+    _partDrafts = [
+      for (final number in CreateShortPartsDialog.pendingPartNumbers(
+        totalParts: widget.totalParts,
+        existingPartCount: widget.existingPartCount,
+        existingPartNumbers: widget.existingPartNumbers,
+      ))
+        _ShortPartDraft(
+          partNumber: number,
+          title: widget.masterTitle,
+          description: widget.masterDescription,
+          coins: widget.defaultCoins.toString(),
+        ),
+    ];
   }
 
   @override
   void dispose() {
-    for (final draft in _partDrafts) {
+    for (final draft in [..._partDrafts, ..._savedDrafts]) {
       draft.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _close() async {
+    final provider = context.read<ShortProvider>();
+    final running = [
+      for (final d in _partDrafts)
+        if (d.uploadTaskId != null &&
+            provider.isPartUploadPending(d.uploadTaskId!))
+          d.uploadTaskId!,
+    ];
+    if (running.isNotEmpty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Cancel uploads?'),
+          content: Text(
+              '${running.length} part video upload${running.length == 1 ? ' is' : 's are'} '
+              'not finished. Closing will cancel ${running.length == 1 ? 'it' : 'them'}.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Keep uploading'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Cancel uploads',
+                  style: TextStyle(color: Colors.red)),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      for (final taskId in running) {
+        await provider.abortPartMultipartUpload(taskId);
+      }
+      if (!mounted) return;
+    }
+    Navigator.of(context).pop(_savedAny ? true : null);
   }
 
   Future<Uint8List?> _resolveFileBytes(PlatformFile file) async {
@@ -117,54 +194,6 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
       _lastUploadError = error.toString();
       return null;
     }
-  }
-
-  Future<_VideoUploadResult?> _uploadVideoWebFile(html.File file) async {
-    _lastUploadError = null;
-    final completer = Completer<_VideoUploadResult?>();
-    final xhr = html.HttpRequest();
-    final formData = html.FormData()..appendBlob('file', file, file.name);
-
-    xhr.onLoad.listen((_) {
-      final body = xhr.responseText ?? '';
-      if (!_isUploadSuccessStatus(xhr.status ?? 0)) {
-        _lastUploadError = _uploadErrorMessage(xhr.status ?? 0, body);
-        debugPrint("Short part web video upload failed -> "
-            "${xhr.status}: $body");
-        if (!completer.isCompleted) completer.complete(null);
-        return;
-      }
-
-      try {
-        final uploadedUrl = _extractUploadedVideoUrl(body);
-        if (uploadedUrl == null || uploadedUrl.isEmpty) {
-          _lastUploadError = 'Upload completed but video URL was missing.';
-          debugPrint("Short part web video upload URL missing -> $body");
-          completer.complete(null);
-          return;
-        }
-        completer.complete(
-          _VideoUploadResult(
-            url: uploadedUrl,
-            durationSec: _extractUploadedVideoDuration(body),
-          ),
-        );
-      } catch (error) {
-        _lastUploadError = error.toString();
-        completer.complete(null);
-      }
-    });
-
-    xhr.onError.listen((_) {
-      _lastUploadError = 'Network error while uploading video.';
-      if (!completer.isCompleted) completer.complete(null);
-    });
-
-    xhr.open('POST', ApiConstant.uploadVideoMetadata);
-    final headers = await AuthService.authHeaders(includeJson: false);
-    headers.forEach(xhr.setRequestHeader);
-    xhr.send(formData);
-    return completer.future;
   }
 
   bool _isUploadSuccessStatus(int statusCode) {
@@ -369,36 +398,75 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
     }
   }
 
+  /// Web: the part video goes through the same S3 multipart chunk upload
+  /// as Add Content, as an independent upload per part (its own task,
+  /// session, chunks, ETags and progress). The draft gets the URL only when
+  /// the complete API returns it.
   Future<void> _pickVideoWeb(_ShortPartDraft draft) async {
+    final provider = context.read<ShortProvider>();
+    final previousTask = draft.uploadTaskId;
+    if (previousTask != null && provider.isPartUploadPending(previousTask)) {
+      CustomToast.show(
+        context,
+        'Part ${draft.partNumber} is still uploading. Cancel it before choosing another video.',
+        isSuccess: false,
+      );
+      return;
+    }
+
     final input = html.FileUploadInputElement()..accept = 'video/*';
     input.click();
     await input.onChange.first;
 
     final file = input.files?.first;
-    if (file == null) return;
+    if (file == null || !mounted) return;
 
-    setState(() {
-      draft.isUploadingVideo = true;
-      draft.videoFileName = file.name;
-    });
-
-    final upload = await _uploadVideoWebFile(file);
-    if (!mounted) return;
-
-    setState(() {
-      draft.isUploadingVideo = false;
-      draft.videoUrl = upload?.url;
-      draft.durationSec = upload?.durationSec ?? 0;
-    });
-
-    if (upload == null) {
-      CustomToast.show(
-        context,
-        _lastUploadError ?? 'Failed to upload ${file.name}',
-        isSuccess: false,
-      );
+    final validationError =
+        S3MultipartUploadTask.validateFile(file, widget.shortId.toString());
+    if (validationError != null) {
+      CustomToast.show(context, validationError, isSuccess: false);
+      return;
     }
+
+    final taskId = 'short_${widget.shortId}_part_${draft.partNumber}_'
+        '${DateTime.now().millisecondsSinceEpoch}';
+    setState(() {
+      draft.uploadTaskId = taskId;
+      draft.pendingFileName = file.name;
+    });
+
+    // Duration from the file itself (the complete API does not return it).
+    ShortProvider.readVideoDurationSeconds(file).then((seconds) {
+      if (!mounted || seconds == null || draft.uploadTaskId != taskId) return;
+      setState(() => draft.pendingDurationSec = seconds);
+    });
+
+    unawaited(provider.startPartMultipartUpload(
+      file: file,
+      contentId: widget.shortId.toString(),
+      taskId: taskId,
+      onCompleted: (url) {
+        if (!mounted || draft.uploadTaskId != taskId) return;
+        setState(() {
+          // Replace the part's video only now, after multipart completion.
+          draft.videoUrl = url;
+          draft.videoFileName = draft.pendingFileName;
+          draft.durationSec = draft.pendingDurationSec ?? 0;
+        });
+        CustomToast.show(
+          context,
+          'Part ${draft.partNumber} video uploaded.',
+          isSuccess: true,
+        );
+      },
+    ));
   }
+
+  /// Video upload of [draft] still running, paused or failed (not complete).
+  bool _isVideoPending(ShortProvider provider, _ShortPartDraft draft) =>
+      draft.isUploadingVideo ||
+      (draft.uploadTaskId != null &&
+          provider.isPartUploadPending(draft.uploadTaskId!));
 
   Future<void> _pickThumbnail(_ShortPartDraft draft) async {
     if (_isSubmitting || draft.isUploadingThumb) return;
@@ -493,13 +561,23 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
       return;
     }
 
-    final missingVideos = _partDrafts.any(
-      (draft) => draft.videoUrl == null || draft.videoUrl!.trim().isEmpty,
-    );
-    if (missingVideos) {
+    // Parts are saved as their videos become ready; parts without a video
+    // stay in the form for later.
+    final shortProvider = context.read<ShortProvider>();
+    // Only parts whose upload has completed (a replacement still uploading
+    // keeps the part out until it finishes).
+    final ready = _partDrafts
+        .where((d) =>
+            d.videoUrl != null &&
+            d.videoUrl!.trim().isNotEmpty &&
+            !_isVideoPending(shortProvider, d))
+        .toList();
+    if (ready.isEmpty) {
       CustomToast.show(
         context,
-        'Upload video for every remaining short part.',
+        _partDrafts.any((d) => _isVideoPending(shortProvider, d))
+            ? 'Please wait for the part video uploads to finish.'
+            : 'Upload a video for at least one part before submitting.',
         isSuccess: false,
       );
       return;
@@ -507,13 +585,16 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
 
     setState(() => _isSubmitting = true);
     final provider = context.read<ShortProvider>();
+    var savedNow = 0;
 
     try {
-      for (final draft in _partDrafts) {
+      for (final draft in ready) {
         final body = {
           'audioFileUrl': draft.audioFileUrl?.trim() ?? '',
-          'coins':
-              int.tryParse(draft.coinsCtrl.text.trim()) ?? widget.defaultCoins,
+          // Exact value: "0.1" stays 0.1 (int.tryParse dropped decimals and
+          // silently fell back to the default price).
+          'coins': AddShortMaster.parsePrice(draft.coinsCtrl.text) ??
+              widget.defaultCoins,
           'description': draft.descCtrl.text.trim().isNotEmpty
               ? draft.descCtrl.text.trim()
               : widget.masterDescription,
@@ -534,19 +615,48 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
           'views': 0,
         };
 
-        final success = await provider.createShortPart(body);
-        if (!success) {
-          throw Exception('Failed to create part ${draft.partNumber}');
+        final result = await provider.createShortPartWithResult(body);
+        if (!result.isSuccess) {
+          // Stop here: parts saved so far are kept (removed from the form)
+          // and this one keeps its uploaded video for the retry.
+          throw Exception(
+              'Part ${draft.partNumber} was not saved: ${result.message}');
         }
+        // Created: drop it from the form so a retry can never create it
+        // a second time.
+        if (!mounted) return;
+        setState(() {
+          _partDrafts.remove(draft);
+          _savedDrafts.add(draft);
+          _savedAny = true;
+        });
+        savedNow++;
       }
 
       if (!mounted) return;
-      CustomToast.show(context, 'Short parts added successfully.',
-          isSuccess: true);
-      Navigator.of(context).pop(true);
+      if (_partDrafts.isEmpty) {
+        CustomToast.show(context, 'Short parts added successfully.',
+            isSuccess: true);
+        Navigator.of(context).pop(true);
+      } else {
+        CustomToast.show(
+          context,
+          '$savedNow part${savedNow == 1 ? '' : 's'} saved. '
+          '${_partDrafts.length} still need a video.',
+          isSuccess: true,
+        );
+      }
     } catch (error) {
       if (!mounted) return;
-      CustomToast.show(context, error.toString(), isSuccess: false);
+      final prefix = savedNow > 0
+          ? '$savedNow part${savedNow == 1 ? '' : 's'} saved. '
+          : '';
+      CustomToast.show(
+        context,
+        '$prefix${error.toString().replaceFirst('Exception: ', '')}. '
+        'Submit again to retry the remaining parts.',
+        isSuccess: false,
+      );
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -560,7 +670,11 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
     final size = MediaQuery.of(context).size;
 
     return WillPopScope(
-      onWillPop: () async => !_isSubmitting,
+      onWillPop: () async {
+        if (_isSubmitting) return false;
+        _close();
+        return false;
+      },
       child: Container(
         width: size.width > 900 ? 920 : size.width * 0.94,
         constraints: BoxConstraints(maxHeight: size.height * 0.9),
@@ -633,7 +747,7 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
             ),
           ),
           IconButton(
-            onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+            onPressed: _isSubmitting ? null : _close,
             icon: Icon(Icons.close, color: theme.canvasColor),
           ),
         ],
@@ -699,7 +813,7 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
       theme,
       title: 'Short Parts Upload Section',
       subtitle:
-          'Every pending part needs a video. Title and description are prefilled from Short Master and can still be edited.',
+          'Title, description and price are prefilled from the Short Master and can be edited. Parts with an uploaded video are saved on Submit; the rest stay here for later.',
       child: Column(
         children: _partDrafts
             .map(
@@ -738,30 +852,79 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
             ],
           ),
           const SizedBox(height: 14),
-          _uploadRow(
+          _textField(
             theme,
-            title: 'Part Video Upload',
-            statusText: draft.videoUrl?.isNotEmpty == true
-                ? (draft.videoFileName ?? 'Video uploaded')
-                : 'No video uploaded yet',
-            uploading: draft.isUploadingVideo,
-            uploaded: draft.videoUrl?.isNotEmpty == true,
-            onTap: () => _pickVideo(draft),
+            draft.titleCtrl,
+            'Part Title',
+            validator: (v) =>
+                (v ?? '').trim().isEmpty ? 'Enter a title for this part' : null,
           ),
+          const SizedBox(height: 12),
+          _textField(theme, draft.descCtrl, 'Part Description', maxLines: 3),
+          const SizedBox(height: 12),
+          _textField(
+            theme,
+            draft.coinsCtrl,
+            'Price (coins)',
+            keyboardType: TextInputType.number,
+            validator: (v) {
+              final n = int.tryParse((v ?? '').trim());
+              return (n == null || n < 0) ? 'Enter a valid price' : null;
+            },
+          ),
+          const SizedBox(height: 12),
           Consumer<ShortProvider>(
             builder: (context, provider, _) {
-              final taskId = 'part_${draft.partNumber}';
-              final info = provider.getPartProgressInfo(taskId);
-              if (info == null) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: MultipartUploadProgressWidget(
-                  info: info,
-                  onPause: () => provider.pausePartMultipartUpload(taskId),
-                  onResume: () => provider.resumePartMultipartUpload(taskId),
-                  onRetry: () => provider.retryPartMultipartUpload(taskId),
-                  onAbort: () => provider.abortPartMultipartUpload(taskId, context: context),
-                ),
+              final taskId = draft.uploadTaskId;
+              final info =
+                  taskId == null ? null : provider.getPartProgressInfo(taskId);
+              final pending = _isVideoPending(provider, draft);
+              final hasVideo = draft.videoUrl?.isNotEmpty == true;
+              final String status;
+              if (info != null && info.state == MultipartUploadState.failed) {
+                status =
+                    'Upload failed: ${info.errorMessage ?? 'please retry'}';
+              } else if (pending && info != null) {
+                status = '${draft.pendingFileName ?? 'Video'} – '
+                    '${info.percentage.toStringAsFixed(0)}%';
+              } else if (hasVideo) {
+                status = draft.videoFileName ?? 'Video uploaded';
+              } else {
+                status = 'No video uploaded yet';
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _uploadRow(
+                    theme,
+                    title: 'Part Video Upload',
+                    statusText: status,
+                    uploading: pending &&
+                        info?.state != MultipartUploadState.failed &&
+                        info?.state != MultipartUploadState.paused,
+                    uploaded: hasVideo && !pending,
+                    onTap: () => _pickVideo(draft),
+                  ),
+                  // Same multipart progress / pause / resume / retry /
+                  // cancel control as Add Content, for this part only.
+                  if (taskId != null &&
+                      info != null &&
+                      info.state != MultipartUploadState.idle)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: MultipartUploadProgressWidget(
+                        info: info,
+                        onPause: () =>
+                            provider.pausePartMultipartUpload(taskId),
+                        onResume: () =>
+                            provider.resumePartMultipartUpload(taskId),
+                        onRetry: () =>
+                            provider.retryPartMultipartUpload(taskId),
+                        onAbort: () => provider.abortPartMultipartUpload(taskId,
+                            context: context),
+                      ),
+                    ),
+                ],
               );
             },
           ),
@@ -1004,7 +1167,7 @@ class _CreateShortPartsDialogState extends State<CreateShortPartsDialog> {
       child: Row(
         children: [
           TextButton(
-            onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
+            onPressed: _isSubmitting ? null : _close,
             child: const Text('Cancel'),
           ),
           const Spacer(),
@@ -1047,6 +1210,12 @@ class _ShortPartDraft {
   String? videoUrl;
   String? videoFileName;
   int durationSec = 0;
+
+  /// Multipart upload task of this part's video (web), and the file/duration
+  /// it will apply once the upload completes.
+  String? uploadTaskId;
+  String? pendingFileName;
+  int? pendingDurationSec;
   String? audioFileUrl;
   String? audioFileName;
   String? subtitleFileUrl;

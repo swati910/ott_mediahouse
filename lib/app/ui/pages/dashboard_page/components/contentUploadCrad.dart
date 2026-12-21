@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:media_house/app/core/constant/image_constant.dart';
 import 'package:media_house/app/provider/themeProvider.dart';
+import 'package:media_house/app/ui/pages/analytics_page/analytics_colors.dart';
 import 'package:media_house/app/ui/pages/uploadContent_page/select_upload_type.dart';
 import 'package:media_house/app/widget/show_toast.dart';
 import 'package:media_house/domain/entities/mediaHouse.dart';
@@ -16,9 +17,12 @@ class ContentUploadCard extends StatelessWidget {
     var selectedThemeData =
         Provider.of<ThemeProvider>(context, listen: true).getTheme;
 
-    return Card(
+    final radius = BorderRadius.circular(16);
+    return Material(
       color: selectedThemeData.cardColor,
+      borderRadius: radius,
       child: InkWell(
+        borderRadius: radius,
         onTap: () {
           mediaHouse.status == "APPROVED"
               ? showDialog(
@@ -44,34 +48,41 @@ class ContentUploadCard extends StatelessWidget {
                   context, "First you need to get approval from admin",
                   isSuccess: false);
         },
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+                color: selectedThemeData.dividerColor.withValues(alpha: .25)),
+          ),
+          padding: const EdgeInsets.all(18.0),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.start,
             children: [
               Text(
                 'Upload New Content',
                 style: TextStyle(
-                  color: selectedThemeData.primaryColor,
+                  color: analyticsAccentText(selectedThemeData),
                   fontSize: 18,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w800,
                 ),
                 textAlign: TextAlign.center,
               ),
               Spacer(),
-              Opacity(
-                opacity: 0.7,
-                child: Image.asset(
-                  ImageConstant.upload,
-                  //width: 100,
-                  height: 120,
+              // Shrinks in a short card instead of overflowing it.
+              Flexible(
+                child: Opacity(
+                  opacity: 0.7,
+                  child: Image.asset(
+                    ImageConstant.upload,
+                    height: 120,
+                  ),
                 ),
               ),
               Spacer(),
               Text(
                 'Upload your masterpiece and let it steal the spotlight! 🎬✨',
                 style: TextStyle(
-                  color: selectedThemeData.canvasColor.withOpacity(0.6),
+                  color: selectedThemeData.canvasColor.withValues(alpha: 0.65),
                   fontWeight: FontWeight.normal,
                 ),
                 textAlign: TextAlign.center,

@@ -1,4 +1,3 @@
-
 import '../../../domain/entities/user.dart';
 
 class UpdateUserResponse {

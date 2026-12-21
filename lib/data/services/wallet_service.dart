@@ -102,7 +102,7 @@ class WalletService {
     }
   }
 
-    Future<List<MovieTransaction>> getMovieTransactions(int mediaHouseId) async {
+  Future<List<MovieTransaction>> getMovieTransactions(int mediaHouseId) async {
     try {
       final body = await _get(
         ApiConstant.movieTransactionsByMediaHouse(mediaHouseId),
@@ -115,7 +115,7 @@ class WalletService {
     }
   }
 
-Future<WalletWithdrawResponse> withdrawAmount(
+  Future<WalletWithdrawResponse> withdrawAmount(
       WalletWithdrawRequest request) async {
     try {
       final response = await _api.postApiWithBody(
@@ -208,7 +208,8 @@ Future<WalletWithdrawResponse> withdrawAmount(
       409 => 'A withdrawal request is already in progress.',
       422 => 'Invalid withdrawal amount or unsupported bank details.',
       429 => 'Too many requests. Please wait a moment before trying again.',
-      500 => 'Server error while processing withdrawal. Please try again later.',
+      500 =>
+        'Server error while processing withdrawal. Please try again later.',
       _ => fallback,
     };
   }

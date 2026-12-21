@@ -56,6 +56,7 @@ class UploadVideoWidget extends StatefulWidget {
   @override
   State<UploadVideoWidget> createState() => _UploadVideoWidgetState();
 }
+
 class _UploadVideoWidgetState extends State<UploadVideoWidget> {
   final PageController _pageController = PageController();
   static const String _razorpayKeyId = AppConstant.razorpayKeyId;
@@ -96,6 +97,7 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
         if (!mounted) return;
         final provider = context.read<VideoProvider>();
         await provider.loadFromDraft(widget.initialDraft!, context);
+        if (!mounted) return;
         provider.fetchActiveRegistrationFeeRule(
           contentType: _registrationFeeContentType,
         );
@@ -135,6 +137,7 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
     final draft = _availableDraft;
     if (draft == null) return;
     await provider.loadFromDraft(draft, context);
+    if (!mounted) return;
     provider.fetchActiveRegistrationFeeRule(
       contentType: _registrationFeeContentType,
     );
@@ -145,7 +148,8 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
     }
     setState(() => _showDraftBanner = false);
     if (mounted) {
-      CustomToast.show(context, "Draft restored successfully.", isSuccess: true);
+      CustomToast.show(context, "Draft restored successfully.",
+          isSuccess: true);
     }
   }
 
@@ -179,8 +183,8 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
     }
 
     if (action == DiscardDialogAction.saveDraft) {
-      final savedDraft =
-          await provider.saveAsDraft(currentStep: _currentPage, formType: _uploadContentType);
+      final savedDraft = await provider.saveAsDraft(
+          currentStep: _currentPage, formType: _uploadContentType);
       if (!mounted) return;
       if (savedDraft != null) {
         CustomToast.show(
@@ -314,7 +318,8 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
     try {
       _razorpay!.open(options);
     } catch (error) {
-      CustomToast.show(context, 'Unable to open the payment gateway. Please try again.',
+      CustomToast.show(
+          context, 'Unable to open the payment gateway. Please try again.',
           isSuccess: false);
     }
   }
@@ -356,6 +361,10 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
     );
   }
 
+  /// "Download Template" is temporarily hidden on Upload Content.
+  static const bool _showDownloadTemplate =
+      bool.fromEnvironment('SHOW_DOWNLOAD_TEMPLATE');
+
   Future<void> _downloadAgreementTemplate(VideoProvider provider) async {
     setState(() {
       _isDownloadingAgreement = true;
@@ -380,7 +389,8 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
           isSuccess: true);
     } catch (error) {
       if (!mounted) return;
-      CustomToast.show(context, 'Unable to download the agreement. Please try again.',
+      CustomToast.show(
+          context, 'Unable to download the agreement. Please try again.',
           isSuccess: false);
     } finally {
       if (mounted) {
@@ -526,8 +536,7 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
   Widget _buildDraftBanner(ThemeData theme, VideoProvider provider) {
     if (_availableDraft == null) return const SizedBox.shrink();
     final isDark = theme.brightness == Brightness.dark;
-    final bannerBg =
-        isDark ? const Color(0xFF1F2937) : const Color(0xFFEFF6FF);
+    final bannerBg = isDark ? const Color(0xFF1F2937) : const Color(0xFFEFF6FF);
     final borderColor =
         isDark ? const Color(0xFF374151) : const Color(0xFFBFDBFE);
     final textColor = isDark ? Colors.white : const Color(0xFF1E3A8A);
@@ -578,7 +587,8 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
           ),
           const SizedBox(width: 6),
           IconButton(
-            icon: Icon(Icons.close, size: 16, color: textColor.withOpacity(0.6)),
+            icon:
+                Icon(Icons.close, size: 16, color: textColor.withOpacity(0.6)),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             onPressed: () => setState(() => _showDraftBanner = false),
@@ -797,18 +807,24 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
 
     final isUploadingTeaser = provider.isTeaserUploading ||
         (provider.activeTeaserProgressInfo != null &&
-            provider.activeTeaserProgressInfo!.state != MultipartUploadState.idle &&
-            provider.activeTeaserProgressInfo!.state != MultipartUploadState.completed);
+            provider.activeTeaserProgressInfo!.state !=
+                MultipartUploadState.idle &&
+            provider.activeTeaserProgressInfo!.state !=
+                MultipartUploadState.completed);
 
     final isUploadingTrailer = provider.isTrailerUploading ||
         (provider.activeTrailerProgressInfo != null &&
-            provider.activeTrailerProgressInfo!.state != MultipartUploadState.idle &&
-            provider.activeTrailerProgressInfo!.state != MultipartUploadState.completed);
+            provider.activeTrailerProgressInfo!.state !=
+                MultipartUploadState.idle &&
+            provider.activeTrailerProgressInfo!.state !=
+                MultipartUploadState.completed);
 
     final isUploadingMovie = provider.isMovieUploading ||
         (provider.activePrimaryProgressInfo != null &&
-            provider.activePrimaryProgressInfo!.state != MultipartUploadState.idle &&
-            provider.activePrimaryProgressInfo!.state != MultipartUploadState.completed);
+            provider.activePrimaryProgressInfo!.state !=
+                MultipartUploadState.idle &&
+            provider.activePrimaryProgressInfo!.state !=
+                MultipartUploadState.completed);
 
     return SingleChildScrollView(
       padding: _pagePadding,
@@ -1006,7 +1022,6 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
                       ),
                     ),
                   ),
-
                 if (isPosterImage && localPreview != null)
                   Stack(
                     children: [
@@ -1152,7 +1167,9 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
                               const SizedBox(width: 12),
                               Flexible(
                                 child: Text(
-                                  uploaded ? "$label Uploaded" : "Upload $label",
+                                  uploaded
+                                      ? "$label Uploaded"
+                                      : "Upload $label",
                                   style: TextStyle(
                                     color: uploaded
                                         ? Colors.green
@@ -1165,14 +1182,22 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
                               ),
                               if (uploaded) ...[
                                 const SizedBox(width: 8),
-                                if (imageUrl.isNotEmpty || (isVideo && UploadMediaHelpers.getVideoUrl(label, provider) != null)) ...[
+                                if (imageUrl.isNotEmpty ||
+                                    (isVideo &&
+                                        UploadMediaHelpers.getVideoUrl(
+                                                label, provider) !=
+                                            null)) ...[
                                   InkWell(
                                     onTap: () {
                                       if (isVideo) {
                                         final rawCandidate = imageUrl.isNotEmpty
                                             ? imageUrl
-                                            : (UploadMediaHelpers.getVideoUrl(label, provider) ?? '');
-                                        final videoUrl = UploadMediaHelpers.formatPlayableVideoUrl(rawCandidate);
+                                            : (UploadMediaHelpers.getVideoUrl(
+                                                    label, provider) ??
+                                                '');
+                                        final videoUrl = UploadMediaHelpers
+                                            .formatPlayableVideoUrl(
+                                                rawCandidate);
                                         if (videoUrl.isNotEmpty) {
                                           UploadMediaHelpers.showVideoPreview(
                                             context,
@@ -1242,12 +1267,16 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
                                 const SizedBox(width: 6),
                                 InkWell(
                                   onTap: () async {
-                                    final confirmed = await UploadMediaHelpers.confirmDeleteMedia(context, label);
+                                    final confirmed = await UploadMediaHelpers
+                                        .confirmDeleteMedia(context, label);
                                     if (!confirmed || !mounted) return;
                                     // Removes only this language's file.
-                                    await provider.deleteMovieVariantMedia(language, field);
+                                    await provider.deleteMovieVariantMedia(
+                                        language, field);
                                     if (mounted) {
-                                      CustomToast.show(context, "$language $label removed", isSuccess: true);
+                                      CustomToast.show(
+                                          context, "$language $label removed",
+                                          isSuccess: true);
                                     }
                                   },
                                   child: Container(
@@ -1761,34 +1790,38 @@ class _UploadVideoWidgetState extends State<UploadVideoWidget> {
                   color: theme.primaryColor,
                 ),
               ],
-              const SizedBox(height: 14),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: ElevatedButton.icon(
-                  onPressed: _isDownloadingAgreement
-                      ? null
-                      : () => _downloadAgreementTemplate(provider),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: theme.primaryColor,
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: _isDownloadingAgreement
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.download_rounded),
-                  label: Text(
-                    _isDownloadingAgreement
-                        ? 'Preparing PDF...'
-                        : 'Download Template',
+              // TEMP hidden: "Download Template" (implementation kept; turn it
+              // back on with --dart-define=SHOW_DOWNLOAD_TEMPLATE=true).
+              if (_showDownloadTemplate) ...[
+                const SizedBox(height: 14),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ElevatedButton.icon(
+                    onPressed: _isDownloadingAgreement
+                        ? null
+                        : () => _downloadAgreementTemplate(provider),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: theme.primaryColor,
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: _isDownloadingAgreement
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.download_rounded),
+                    label: Text(
+                      _isDownloadingAgreement
+                          ? 'Preparing PDF...'
+                          : 'Download Template',
+                    ),
                   ),
                 ),
-              ),
+              ],
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,

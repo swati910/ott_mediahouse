@@ -35,6 +35,10 @@ class _PendingAgreementTabState extends State<PendingAgreementTab> {
   static const String _defaultPlan = 'Basic';
   static const String _defaultValidity = '1 Year';
 
+  /// TEMP hidden (Download Template) — set to true to re-enable the button.
+  /// [_downloadAgreement] and its helpers are kept intact.
+  static const bool _showDownloadTemplate = false;
+
   Razorpay? _razorpay;
   MediaHouse? _mediaHouse;
   bool _isDownloading = false;
@@ -433,34 +437,38 @@ class _PendingAgreementTabState extends State<PendingAgreementTab> {
                           color: theme.primaryColor,
                         ),
                       ],
-                      const SizedBox(height: 14),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: ElevatedButton.icon(
-                          onPressed: _isDownloading
-                              ? null
-                              : () => _downloadAgreement(movie),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: theme.primaryColor,
-                            foregroundColor: Colors.white,
-                          ),
-                          icon: _isDownloading
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.download_rounded),
-                          label: Text(
-                            _isDownloading
-                                ? 'Preparing PDF...'
-                                : 'Download Template',
+                      // TEMP hidden (Download Template) — re-enable via
+                      // _showDownloadTemplate.
+                      if (_showDownloadTemplate) ...[
+                        const SizedBox(height: 14),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: ElevatedButton.icon(
+                            onPressed: _isDownloading
+                                ? null
+                                : () => _downloadAgreement(movie),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: theme.primaryColor,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: _isDownloading
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.download_rounded),
+                            label: Text(
+                              _isDownloading
+                                  ? 'Preparing PDF...'
+                                  : 'Download Template',
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                       const SizedBox(height: 14),
                       SizedBox(
                         width: double.infinity,

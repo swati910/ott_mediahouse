@@ -122,11 +122,12 @@ class _ProfilePageState extends State<ProfilePage> {
                   CircleAvatar(
                     radius: compact ? 34 : 42,
                     backgroundColor: Colors.white.withValues(alpha: 0.16),
-                    backgroundImage: logo != '-' ? NetworkImage(logo) : null,
-                    child: logo == '-'
-                        ? const Icon(Icons.business,
-                            color: Colors.white, size: 30)
-                        : null,
+                    // Logo in front; the business icon underneath shows when
+                    // there is no logo or it fails to load.
+                    foregroundImage: logo != '-' ? NetworkImage(logo) : null,
+                    onForegroundImageError: logo != '-' ? (_, __) {} : null,
+                    child: const Icon(Icons.business,
+                        color: Colors.white, size: 30),
                   ),
                   if (isApproved)
                     const Positioned(
@@ -501,12 +502,14 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: theme.canvasColor,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: theme.canvasColor,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ],
@@ -781,36 +784,42 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  void _showLogoutDialog(BuildContext context) {
-    final parentContext = context;
+  /// True while the logout confirmation is open (prevents a second one).
+  bool _logoutDialogOpen = false;
 
-    showCupertinoDialog(
+  Future<void> _showLogoutDialog(BuildContext context) async {
+    if (_logoutDialogOpen) return;
+    _logoutDialogOpen = true;
+    final confirmed = await showCupertinoDialog<bool>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
         title: const Text("Logout"),
-        content: const Text("Are you sure you want to logout?"),
+        content: const Text("Are you sure you want to log out of your account?"),
         actions: [
           CupertinoDialogAction(
+            key: const Key('logoutCancel'),
             child: const Text("Cancel"),
-            onPressed: () => Navigator.pop(dialogContext),
+            onPressed: () => Navigator.pop(dialogContext, false),
           ),
           CupertinoDialogAction(
+            key: const Key('logoutConfirm'),
             isDestructiveAction: true,
             child: const Text("Logout"),
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-              await LocalSharePreferences().logOut();
-
-              if (!parentContext.mounted) return;
-
-              Navigator.pushReplacement(
-                parentContext,
-                MaterialPageRoute(builder: (_) => const SignInPage()),
-              );
-            },
+            onPressed: () => Navigator.pop(dialogContext, true),
           ),
         ],
       ),
+    );
+    _logoutDialogOpen = false;
+    if (confirmed != true) return;
+
+    await LocalSharePreferences().logOut();
+    if (!context.mounted) return;
+    // The login screen becomes the only route, so Back cannot return to
+    // the signed-out dashboard or to an older login screen.
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const SignInPage()),
+      (_) => false,
     );
   }
 

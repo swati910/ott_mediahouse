@@ -123,8 +123,7 @@ class TicketProvider extends ChangeNotifier {
     raiseTicketRequest.userId = ticketRaised.userId!;
     raiseTicketRequest.description = ticketRaised.description;
     raiseTicketRequest.isResolved = isResolved;
-    raiseTicketRequest.mobileNumber =
-        ticketRaised.mobileNumber;
+    raiseTicketRequest.mobileNumber = ticketRaised.mobileNumber;
     raiseTicketRequest.email = ticketRaised.email;
     raiseTicketRequest.image = ticketRaised.image;
     raiseTicketRequest.date = formattedDate;

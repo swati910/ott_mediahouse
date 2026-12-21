@@ -1,0 +1,23 @@
+# Query: Total Parts
+# ContextLines: 1
+
+4 results - 3 files
+
+lib/app/core/upload/s3_multipart_upload_service.dart:
+  705      debugPrint(
+  706:         '[Direct S3 Upload] Starting upload loop for ${missingParts.length} missing parts out of $totalParts total parts.');
+  707  
+
+lib/app/ui/pages/shorts/components/short_master_page.dart:
+  283                    stats: [
+  284:                   //  DetailsStat(Icons.video_library_outlined, "Total Parts",
+  285                      //    "$totalParts"),
+
+  323                        //  icon: Icons.monetization_on_outlined),
+  324:                     //DetailsField("Total Parts", "$totalParts",
+  325                        //  icon: Icons.video_library_outlined),
+
+test/mini_series_detail_page_test.dart:
+  186          const stats = Key('miniSeriesStats');
+  187:         expect(_in(stats, find.text('Total Parts')), findsOneWidget);
+  188          expect(_in(stats, find.text('7')), findsOneWidget);

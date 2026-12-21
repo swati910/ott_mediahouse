@@ -103,7 +103,10 @@ class SaveSeriesRequest {
         castList: json["castList"] == null
             ? []
             : List<String>.from(json["castList"]!.map((x) => x)),
-        contentUrl: json["contentUrl"] ?? json["contentURL"] ?? json["videoUrl"] ?? json["video_url"],
+        contentUrl: json["contentUrl"] ??
+            json["contentURL"] ??
+            json["videoUrl"] ??
+            json["video_url"],
         description: json["description"],
         directorList: json["directorList"] == null
             ? []
@@ -124,12 +127,15 @@ class SaveSeriesRequest {
                 json["languageList"]!.map((x) => LanguageList.fromJson(x))),
         mediaHouseId: json["mediaHouseId"],
         posterUrlList: json["posterUrlList"] == null
-            ? ((json["posterUrl"] != null && json["posterUrl"].toString().isNotEmpty)
+            ? ((json["posterUrl"] != null &&
+                    json["posterUrl"].toString().isNotEmpty)
                 ? [json["posterUrl"].toString()]
-                : (json["poster"] != null && json["poster"].toString().isNotEmpty
+                : (json["poster"] != null &&
+                        json["poster"].toString().isNotEmpty
                     ? [json["poster"].toString()]
                     : []))
-            : List<String>.from(json["posterUrlList"]!.map((x) => x.toString())),
+            : List<String>.from(
+                json["posterUrlList"]!.map((x) => x.toString())),
         price: json["price"],
         ratingCount: json["ratingCount"],
         ratings: json["ratings"],
@@ -142,7 +148,9 @@ class SaveSeriesRequest {
             : double.tryParse(json["runtime"].toString()),
         numberOfAttempt: json["numberOfAttempt"],
         fullAttempt: json["fullAttempt"],
-        sensorCertificate: json["sensorCertificate"] ?? json["sensor_certificate"] ?? json["censorCertificate"],
+        sensorCertificate: json["sensorCertificate"] ??
+            json["sensor_certificate"] ??
+            json["censorCertificate"],
         subtitleLanguageList: json["subtitleLanguageList"] == null
             ? []
             : List<String>.from(json["subtitleLanguageList"]!.map((x) => x)),
@@ -151,7 +159,8 @@ class SaveSeriesRequest {
             ? null
             : double.tryParse(json["totalRevenue"].toString()),
         teaserUrl: json["teaserUrl"] ?? json["teaserURL"] ?? json["teaser_url"],
-        trailerUrl: json["trailerUrl"] ?? json["trailerURL"] ?? json["trailer_url"],
+        trailerUrl:
+            json["trailerUrl"] ?? json["trailerURL"] ?? json["trailer_url"],
         type: json["type"],
         uploadDateTime: json["uploadDateTime"],
         views: json["views"],

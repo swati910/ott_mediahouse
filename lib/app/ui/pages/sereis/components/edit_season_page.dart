@@ -141,7 +141,7 @@ class _EditSeasonDialogState extends State<EditSeasonDialog> {
           ),
           const Spacer(),
           IconButton(
-            icon: const Icon(Icons.close, color: Colors.white),
+            icon: Icon(Icons.close, color: Theme.of(context).canvasColor),
             onPressed: () => Navigator.pop(context),
           ),
         ],
@@ -158,12 +158,12 @@ class _EditSeasonDialogState extends State<EditSeasonDialog> {
       padding: const EdgeInsets.only(bottom: 16),
       child: TextField(
         controller: ctrl,
-        style: const TextStyle(color: Colors.white),
+        style: TextStyle(color: Theme.of(context).canvasColor),
         decoration: InputDecoration(
           labelText: label,
           labelStyle: const TextStyle(color: Colors.grey),
           filled: true,
-          fillColor: const Color(0xFF141414),
+          fillColor: Theme.of(context).scaffoldBackgroundColor,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide.none,
@@ -329,8 +329,8 @@ class _EditSeasonDialogState extends State<EditSeasonDialog> {
         children: [
           Text(
             title,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: Theme.of(context).canvasColor,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -368,9 +368,9 @@ class _EditSeasonDialogState extends State<EditSeasonDialog> {
     return SwitchListTile(
       value: isFreePreview,
       activeColor: Colors.orange,
-      title: const Text(
+      title: Text(
         "Free Preview",
-        style: TextStyle(color: Colors.white),
+        style: TextStyle(color: Theme.of(context).canvasColor),
       ),
       onChanged: (v) => setState(() => isFreePreview = v),
     );

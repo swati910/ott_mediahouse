@@ -18,6 +18,7 @@ import '../core/utils/sharepreferences.dart';
 import '../core/upload/multipart_upload_persistence.dart';
 import '../core/upload/s3_multipart_upload_service.dart';
 import '../widget/show_toast.dart';
+import 'videoProvider.dart';
 
 enum PartVideoUploadStatus { success, failure, cancelled }
 
@@ -29,16 +30,21 @@ class PartVideoUploadResult {
   final String? url;
   final String? errorMessage;
 
-  const PartVideoUploadResult.success(String this.url)
+  /// Video duration in seconds reported by the upload API, when present.
+  final int? durationSec;
+
+  const PartVideoUploadResult.success(String this.url, {this.durationSec})
       : status = PartVideoUploadStatus.success,
         errorMessage = null;
   const PartVideoUploadResult.failure(String this.errorMessage)
       : status = PartVideoUploadStatus.failure,
-        url = null;
+        url = null,
+        durationSec = null;
   const PartVideoUploadResult.cancelled()
       : status = PartVideoUploadStatus.cancelled,
         url = null,
-        errorMessage = null;
+        errorMessage = null,
+        durationSec = null;
 
   bool get isSuccess => status == PartVideoUploadStatus.success;
   bool get isFailure => status == PartVideoUploadStatus.failure;
@@ -78,27 +84,103 @@ class ShortProvider extends ChangeNotifier {
   final Map<String, S3MultipartUploadTask> _partUploadTasks = {};
   final Map<String, MultipartProgressInfo> _partUploadProgressInfo = {};
 
+  /// The file of each part upload (by task id), so pause/resume/retry of one
+  /// episode can never pick up another episode's file.
+  final Map<String, html.File> _partSelectedFiles = {};
+
+  /// Completion callback of each part upload (by task id). It also fires when
+  /// a failed upload later completes through Retry/Resume.
+  final Map<String, void Function(String url)> _partCompletionCallbacks = {};
+  final Set<String> _partCompletionNotified = {};
+
   MultipartProgressInfo? getPartProgressInfo(String taskId) =>
       _partUploadProgressInfo[taskId];
 
+  @visibleForTesting
+  S3MultipartUploadTask? partUploadTask(String taskId) =>
+      _partUploadTasks[taskId];
+
+  @visibleForTesting
+  html.File? partUploadFile(String taskId) => _partSelectedFiles[taskId];
+
+  /// True while the part upload [taskId] is running (not finished, failed,
+  /// paused or cancelled).
+  bool isPartUploadActive(String taskId) {
+    final state = _partUploadProgressInfo[taskId]?.state;
+    return state == MultipartUploadState.initiating ||
+        state == MultipartUploadState.uploading ||
+        state == MultipartUploadState.completing ||
+        state == MultipartUploadState.resuming ||
+        state == MultipartUploadState.aborting;
+  }
+
+  /// True while the upload [taskId] exists and has not completed: running,
+  /// paused or failed (retryable).
+  bool isPartUploadPending(String taskId) {
+    final state = _partUploadProgressInfo[taskId]?.state;
+    return state != null &&
+        state != MultipartUploadState.completed &&
+        state != MultipartUploadState.aborted &&
+        state != MultipartUploadState.idle;
+  }
+
+  /// Uploads one Mini Series part video with the same S3 multipart upload as
+  /// Add Content (initiate -> presigned chunk PUTs with ETags and retries ->
+  /// complete). Every [taskId] is an independent upload with its own session,
+  /// parts, ETags and progress. [onCompleted] receives the final playback URL
+  /// returned by the complete API — only after the upload has completed.
   Future<void> startPartMultipartUpload({
     required html.File file,
     required String contentId,
     required String taskId,
+    void Function(String url)? onCompleted,
   }) async {
-    partSelectedFile = file;
+    final validationError = S3MultipartUploadTask.validateFile(file, contentId);
+    if (validationError != null) {
+      _partUploadProgressInfo[taskId] = MultipartProgressInfo(
+        state: MultipartUploadState.failed,
+        percentage: 0,
+        uploadedBytes: 0,
+        totalBytes: file.size,
+        completedParts: 0,
+        totalParts: 0,
+        speedBytesPerSec: 0,
+        remainingSeconds: 0,
+        localTaskId: taskId,
+        errorMessage: validationError,
+      );
+      notifyListeners();
+      return;
+    }
 
-    final task = S3MultipartUploadTask(
+    _partSelectedFiles[taskId] = file;
+    _partCompletionNotified.remove(taskId);
+    if (onCompleted != null) {
+      _partCompletionCallbacks[taskId] = onCompleted;
+    }
+
+    late final S3MultipartUploadTask task;
+    task = S3MultipartUploadTask(
       localTaskId: taskId,
       file: file,
       contentId: contentId,
       onProgress: (info) {
         _partUploadProgressInfo[taskId] = info;
+        if (info.state == MultipartUploadState.completed &&
+            !_partCompletionNotified.contains(taskId)) {
+          // Same rule as Add Content: the complete API's playback URL only.
+          final url = task.videoUrl.isNotEmpty ? task.videoUrl : info.videoUrl;
+          if (url.isNotEmpty) {
+            _partCompletionNotified.add(taskId);
+            _partCompletionCallbacks[taskId]?.call(url);
+          }
+        }
         notifyListeners();
       },
     );
 
     _partUploadTasks[taskId] = task;
+    notifyListeners();
     await task.startOrResume();
   }
 
@@ -106,9 +188,10 @@ class ShortProvider extends ChangeNotifier {
     _partUploadTasks[taskId]?.pause();
   }
 
-  Future<void> resumePartMultipartUpload(String taskId, {html.File? file}) async {
+  Future<void> resumePartMultipartUpload(String taskId,
+      {html.File? file}) async {
     final task = _partUploadTasks[taskId];
-    final targetFile = file ?? partSelectedFile;
+    final targetFile = file ?? _partSelectedFiles[taskId];
     if (task != null && targetFile != null) {
       await task.startOrResume(reselectedFile: targetFile);
     }
@@ -116,28 +199,57 @@ class ShortProvider extends ChangeNotifier {
 
   Future<void> retryPartMultipartUpload(String taskId) async {
     final task = _partUploadTasks[taskId];
-    if (task != null && partSelectedFile != null) {
-      await task.startOrResume(reselectedFile: partSelectedFile);
+    final targetFile = _partSelectedFiles[taskId];
+    if (task != null && targetFile != null) {
+      await task.startOrResume(reselectedFile: targetFile);
     }
   }
 
-  Future<bool> abortPartMultipartUpload(String taskId, {BuildContext? context}) async {
+  Future<bool> abortPartMultipartUpload(String taskId,
+      {BuildContext? context}) async {
     final task = _partUploadTasks[taskId];
     final success = (await task?.abort()) ?? true;
     if (success) {
       _partUploadTasks.remove(taskId);
       _partUploadProgressInfo.remove(taskId);
+      _partSelectedFiles.remove(taskId);
+      _partCompletionCallbacks.remove(taskId);
+      _partCompletionNotified.remove(taskId);
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Upload cancelled successfully.", isSuccess: true);
+        CustomToast.show(context, "Upload cancelled successfully.",
+            isSuccess: true);
       }
     } else {
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Unable to cancel the upload. Please try again.", isSuccess: false);
+        CustomToast.show(
+            context, "Unable to cancel the upload. Please try again.",
+            isSuccess: false);
       }
     }
     return success;
+  }
+
+  /// Duration in whole seconds read from the video file's metadata in the
+  /// browser (the multipart complete API does not return it), as the series
+  /// episode upload does. Null when it cannot be read.
+  static Future<int?> readVideoDurationSeconds(html.File file) async {
+    try {
+      final blobUrl = html.Url.createObjectUrl(file);
+      final video = html.VideoElement()
+        ..preload = 'metadata'
+        ..src = blobUrl;
+      try {
+        await video.onLoadedMetadata.first.timeout(const Duration(seconds: 15));
+        final seconds = video.duration.round();
+        return seconds > 0 ? seconds : null;
+      } finally {
+        html.Url.revokeObjectUrl(blobUrl);
+      }
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Message of the last failed part-video upload, or null. Shown inline by
@@ -195,18 +307,22 @@ class ShortProvider extends ChangeNotifier {
   }
 
   /// Reads the video URL from an upload response, or describes why it can't.
-  PartVideoUploadResult _resultFromUploadResponse(int? status, String? body) {
+  @visibleForTesting
+  PartVideoUploadResult resultFromUploadResponse(int? status, String? body) {
     if (!_isVideoUploadSuccessStatus(status)) {
       return PartVideoUploadResult.failure(_uploadErrorMessage(status, body));
     }
     try {
       final decoded = json.decode(body ?? '');
-      final url = VideoUploadResponse.fromJson(decoded).data?.fullUrl?.trim();
+      final data = VideoUploadResponse.fromJson(decoded).data;
+      final url = data?.fullUrl?.trim();
       if (url == null || url.isEmpty) {
         return const PartVideoUploadResult.failure(
             'The server did not return a video URL. Please try again.');
       }
-      return PartVideoUploadResult.success(url);
+      final duration = data?.duration;
+      return PartVideoUploadResult.success(url,
+          durationSec: (duration != null && duration > 0) ? duration : null);
     } catch (_) {
       return const PartVideoUploadResult.failure(
           'The server returned an unexpected response. Please try again.');
@@ -279,8 +395,8 @@ class ShortProvider extends ChangeNotifier {
           notifyListeners();
         }
       });
-      xhr.onLoad.listen(
-          (_) => finish(_resultFromUploadResponse(xhr.status, xhr.responseText)));
+      xhr.onLoad.listen((_) =>
+          finish(resultFromUploadResponse(xhr.status, xhr.responseText)));
       xhr.onError.listen((_) => finish(PartVideoUploadResult.failure(
           _uploadErrorMessage(xhr.status, xhr.responseText))));
       xhr.onAbort.listen((_) => finish(const PartVideoUploadResult.failure(
@@ -348,17 +464,17 @@ class ShortProvider extends ChangeNotifier {
 
       int bytesSent = 0;
       final progressStream = file.openRead().transform(
-            StreamTransformer<List<int>, List<int>>.fromHandlers(
-              handleData: (data, sink) {
-                bytesSent += data.length;
-                if (totalBytes > 0) {
-                  movieUploadProgress = bytesSent / totalBytes;
-                  notifyListeners();
-                }
-                sink.add(data);
-              },
-            ),
-          );
+        StreamTransformer<List<int>, List<int>>.fromHandlers(
+          handleData: (data, sink) {
+            bytesSent += data.length;
+            if (totalBytes > 0) {
+              movieUploadProgress = bytesSent / totalBytes;
+              notifyListeners();
+            }
+            sink.add(data);
+          },
+        ),
+      );
 
       final request = http.MultipartRequest(
           'POST', Uri.parse(ApiConstant.uploadVideoMetadata));
@@ -375,11 +491,11 @@ class ShortProvider extends ChangeNotifier {
       final response = await request.send();
       final responseBody = await response.stream.bytesToString();
       return _finishVideoUpload(
-          _resultFromUploadResponse(response.statusCode, responseBody));
+          resultFromUploadResponse(response.statusCode, responseBody));
     } catch (e) {
       debugPrint('[ShortVideoUpload] error: $e');
-      return _finishVideoUpload(PartVideoUploadResult.failure(
-          _uploadErrorMessage(null, null)));
+      return _finishVideoUpload(
+          PartVideoUploadResult.failure(_uploadErrorMessage(null, null)));
     }
   }
 
@@ -562,55 +678,149 @@ class ShortProvider extends ChangeNotifier {
     return null;
   }
 
-  Future<ShortModel?> createShortMaster(Map<String, dynamic> body) async {
+  /// Creates a Mini Series (short master). Success is decided only by the
+  /// HTTP status (any 2xx, e.g. 201 Created) and the body's `success` flag;
+  /// parsing the returned record or refreshing the list can never turn a
+  /// successful create into a reported failure. The backend's `message` is
+  /// returned for display in both cases.
+  Future<ShortCreateResult> createShortMasterWithResult(
+      Map<String, dynamic> body) async {
+    isLoading = true;
+    notifyListeners();
     try {
-      isLoading = true;
-      notifyListeners();
+      final dynamic response;
+      try {
+        response =
+            await ApiHelper().postApiWithBody(ApiConstant.addShortMaster, body);
+      } on TimeoutException {
+        return const ShortCreateResult.failure(
+            'The request timed out. Please check your connection and try again.');
+      } on http.ClientException catch (e) {
+        // Network failure, or (on web) a response the browser could not
+        // read. The series may still have been created on the server.
+        debugPrint("Add Short Master network error -> $e");
+        return const ShortCreateResult.failure(
+            'Could not reach the server. Please check your connection and '
+            'refresh the list before trying again, as the Mini Series may '
+            'already have been created.');
+      } catch (e) {
+        debugPrint("Add Short Master request error -> $e");
+        return const ShortCreateResult.failure(
+            'Mini Series could not be created because of an unexpected '
+            'error. Please check the list before trying again.');
+      }
 
-      final url = ApiConstant.addShortMaster;
-
-      ApiHelper apiHelper = ApiHelper();
-      var response = await apiHelper.postApiWithBody(url, body);
-
-      debugPrint("Add Short Master Request -> ${jsonEncode(body)}");
-      debugPrint("Add Short Master Code -> ${response.statusCode}");
+      final status = response.statusCode as int;
+      final decoded = decodeJsonBody(response);
+      final map = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+      final message = map?['message']?.toString().trim();
+      final hasMessage = message != null && message.isNotEmpty;
+      debugPrint("Add Short Master Code -> $status");
       debugPrint("Add Short Master Response -> ${response.body}");
 
-      final Map<String, dynamic> data = jsonDecode(response.body);
-
-      if ((response.statusCode == 200 ||
-              response.statusCode == 201 ||
-              response.statusCode == 202) &&
-          data["success"] != false) {
-        ShortModel? createdShort;
-        if (data["data"] != null) {
-          createdShort = ShortModel.fromJson(
-            Map<String, dynamic>.from(data["data"]),
-          );
-          createdShort.id ??= _extractShortId(data["data"]);
-        }
-
-        await fetchShorts();
-
-        isLoading = false;
-        notifyListeners();
-        return createdShort;
-      } else {
-        debugPrint("Add Short Master Failed -> ${data["message"]}");
+      if (status >= 200 && status < 300 && map == null) {
+        // Accepted but unreadable: likely created. Refresh so the user sees
+        // it rather than retrying into a duplicate.
+        try {
+          await fetchShorts();
+        } catch (_) {}
+        return const ShortCreateResult.failure(
+            'The server returned an unexpected response. The Mini Series may '
+            'have been created; please check the list before trying again.');
       }
-    } catch (e, s) {
-      debugPrint("Add Short Master Exception -> $e");
-      debugPrintStack(stackTrace: s);
-    }
+      final ok = status >= 200 && status < 300 && map?['success'] != false;
+      if (!ok) {
+        return ShortCreateResult.failure(hasMessage
+            ? message
+            : _createFailureFallback(status, malformed: map == null));
+      }
 
-    isLoading = false;
-    notifyListeners();
-    return null;
+      ShortModel? created;
+      int? id;
+      final data = map?['data'];
+      if (data is Map) {
+        id = _extractShortId(data);
+        try {
+          created = ShortModel.fromJson(Map<String, dynamic>.from(data));
+          created.id ??= id;
+        } catch (e) {
+          // An unexpected field shape must not hide a successful create.
+          debugPrint("Add Short Master: could not parse created record -> $e");
+        }
+      }
+
+      try {
+        await fetchShorts();
+      } catch (e) {
+        debugPrint("Add Short Master: list refresh failed -> $e");
+      }
+
+      return ShortCreateResult.success(
+        short: created,
+        shortId: created?.id ?? id,
+        message: hasMessage ? message : 'Mini Series created successfully',
+      );
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Kept for existing callers: the created record, or null on failure.
+  Future<ShortModel?> createShortMaster(Map<String, dynamic> body) async {
+    final result = await createShortMasterWithResult(body);
+    if (!result.isSuccess) return null;
+    return result.short ??
+        (result.shortId != null ? (ShortModel()..id = result.shortId) : null);
   }
 
   Future<bool> addShortMaster(Map<String, dynamic> body) async {
-    return await createShortMaster(body) != null;
+    return (await createShortMasterWithResult(body)).isSuccess;
   }
+
+  /// Decodes a JSON response body as UTF-8 regardless of the Content-Type
+  /// charset (the API omits it, so `response.body` would be Latin-1 and turn
+  /// "–" or Hindi titles into mojibake). Null when empty or not JSON.
+  @visibleForTesting
+  static dynamic decodeJsonBody(dynamic response) {
+    try {
+      final bytes = response.bodyBytes as List<int>;
+      if (bytes.isEmpty) return null;
+      return jsonDecode(utf8.decode(bytes, allowMalformed: true));
+    } catch (_) {
+      try {
+        final text = (response.body as String).trim();
+        return text.isEmpty ? null : jsonDecode(text);
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  static String _createFailureFallback(int status, {required bool malformed}) {
+    switch (status) {
+      case 400:
+        return 'Some Mini Series details are invalid. Please review the form.';
+      case 401:
+        return 'Your session has expired. Please sign in again.';
+      case 403:
+        return 'You do not have permission to add a Mini Series.';
+      case 404:
+        return 'The Mini Series service was not found. Please try again later.';
+      case 409:
+        return 'This Mini Series already exists.';
+      default:
+        if (status >= 500) {
+          return 'The server could not create the Mini Series. Please try again later.';
+        }
+        return malformed
+            ? 'Unexpected response from the server. Please refresh the list before trying again.'
+            : 'Mini Series could not be created. Please try again.';
+    }
+  }
+
+  /// Marks a cast/crew member map as already saved for its short.
+  static const savedMemberKey = '_saved';
 
   Future<bool> saveShortCastCrewMembers({
     required int shortId,
@@ -624,6 +834,9 @@ class ShortProvider extends ChangeNotifier {
 
     final apiHelper = ApiHelper();
     for (final member in members) {
+      // Saved by an earlier attempt (the same maps are passed on retry):
+      // never post it twice.
+      if (member[savedMemberKey] == 'true') continue;
       final payload = {
         "castId": 0,
         "contentId": 0,
@@ -652,6 +865,7 @@ class ShortProvider extends ChangeNotifier {
         if (decoded is Map && decoded["success"] == false) {
           return false;
         }
+        member[savedMemberKey] = 'true';
       } catch (e, s) {
         debugPrint("Save Short Cast/Crew Exception -> $e");
         debugPrintStack(stackTrace: s);
@@ -829,55 +1043,93 @@ class ShortProvider extends ChangeNotifier {
 
   bool isSubmitting = false;
 
-  Future<bool> createShortPart(Map<String, dynamic> body) async {
+  /// Creates one Mini Series part. Success only when the API confirms it
+  /// (2xx and `success` not false); the backend's message is returned either
+  /// way so the UI can show it.
+  Future<PartCreateResult> createShortPartWithResult(
+      Map<String, dynamic> body) async {
+    isSubmitting = true;
+    notifyListeners();
     try {
-      isSubmitting = true;
-      notifyListeners();
-
-      String apiUrl = ApiConstant.createShortPart;
-      debugPrint("Create Short Part URL -> $apiUrl");
       debugPrint("Create Short Part Body -> ${jsonEncode(body)}");
-      ApiHelper apiHelper = ApiHelper();
-      var response = await apiHelper.postApiWithBody(apiUrl, body);
-      debugPrint("Create Short Part Code -> ${response.statusCode}");
+      final response =
+          await ApiHelper().postApiWithBody(ApiConstant.createShortPart, body);
+      final status = response.statusCode as int;
+      debugPrint("Create Short Part Code -> $status");
       debugPrint("Create Short Part Response -> ${response.body}");
-      if (response.statusCode != 200 &&
-          response.statusCode != 201 &&
-          response.statusCode != 202) {
-        return false;
+      final decoded = decodeJsonBody(response);
+      final map = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+      final message = map?['message']?.toString().trim() ?? '';
+      if (status >= 200 && status < 300 && map?['success'] != false) {
+        return PartCreateResult(
+            true, message.isNotEmpty ? message : 'Part created successfully.');
       }
-
-      final decoded = jsonDecode(response.body);
-      if (decoded is Map && decoded["success"] == false) {
-        return false;
-      }
-
-      if (partSelectedFile != null) {
-        try {
-          final dataMap = decoded is Map<String, dynamic>
-              ? (decoded['data'] ?? decoded)
-              : <String, dynamic>{};
-          final partId = dataMap['id'] ?? dataMap['contentId'] ?? dataMap['partId'];
-          if (partId != null) {
-            startPartMultipartUpload(
-              file: partSelectedFile!,
-              contentId: partId.toString(),
-              taskId: 'part_$partId',
-            );
-          }
-        } catch (e) {
-          debugPrint("Error parsing part ID for multipart upload: $e");
-        }
-      }
-
-      return true;
+      return PartCreateResult(
+          false,
+          partCreateFailureMessage(
+            status: status,
+            backendMessage: message,
+            body: body,
+          ));
+    } on TimeoutException {
+      return const PartCreateResult(false,
+          'The request timed out. Please check your connection and try again.');
+    } on http.ClientException catch (e) {
+      debugPrint("Create Short Part network error -> $e");
+      return const PartCreateResult(false,
+          'Could not reach the server. Please check your connection and try again.');
     } catch (e) {
       debugPrint("Create Short Part Error: $e");
-      return false;
+      return const PartCreateResult(false,
+          'The part could not be created because of an unexpected error.');
     } finally {
       isSubmitting = false;
       notifyListeners();
     }
+  }
+
+  /// Kept for existing callers.
+  Future<bool> createShortPart(Map<String, dynamic> body) async =>
+      (await createShortPartWithResult(body)).isSuccess;
+
+  static final _dbErrorPattern = RegExp(
+      r'could not execute statement|DataException|SQL \[|ConstraintViolation',
+      caseSensitive: false);
+
+  /// Text to show for a rejected part. The backend's own message is used,
+  /// except for raw database errors (e.g. Hibernate `DataException: could
+  /// not execute statement`), which are replaced by a readable explanation
+  /// that points at an over-long field when one is present.
+  @visibleForTesting
+  static String partCreateFailureMessage({
+    required int status,
+    required String backendMessage,
+    required Map<String, dynamic> body,
+  }) {
+    final isDbError = _dbErrorPattern.hasMatch(backendMessage);
+    if (!isDbError) {
+      if (backendMessage.isNotEmpty) return backendMessage;
+      return switch (status) {
+        400 => 'Some part details are invalid. Please review them.',
+        401 => 'Your session has expired. Please sign in again.',
+        403 => 'You do not have permission to add parts to this Mini Series.',
+        404 => 'The Mini Series was not found.',
+        _ when status >= 500 =>
+          'The server could not save this part. Please try again later.',
+        _ => 'The part could not be created. Please try again.',
+      };
+    }
+    // Default JPA String columns are VARCHAR(255); name any text over it.
+    final tooLong = <String>[
+      for (final key in const ['title', 'description', 'thumbnail', 'videoUrl'])
+        if ((body[key]?.toString().length ?? 0) > 255)
+          '$key (${body[key].toString().length} characters)',
+    ];
+    return tooLong.isEmpty
+        ? 'The server could not save this part (a value was rejected by the database).'
+        : 'The server could not save this part: ${tooLong.join(', ')} is longer '
+            'than the server currently accepts (likely 255 characters). '
+            'Shorten it and submit again.';
   }
 
   bool isDetailLoading = false;
@@ -897,14 +1149,18 @@ class ShortProvider extends ChangeNotifier {
       var response = await apiHelper.getApi(url);
 
       if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
+        // UTF-8 even without a charset header (titles like "Yeshu – …").
+        final decoded = decodeJsonBody(response);
         final res = ShortDetailResponse.fromJson(decoded);
         shortDetail = res;
       } else {
         detailError = "Failed to load short details";
       }
     } catch (e) {
-      detailError = e.toString();
+      // Technical details go to the debug log, not to the user.
+      debugPrint('Mini series detail load failed: $e');
+      detailError =
+          'Unable to load the mini series details. Please try again.';
     } finally {
       isDetailLoading = false;
       notifyListeners();
@@ -945,45 +1201,536 @@ class ShortProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> updateShortPart(Map<String, dynamic> body, String partId) async {
+  /// True for a 2xx response whose JSON body does not report
+  /// `success: false` (the API returns 200 with success:false on rejection).
+  @visibleForTesting
+  static bool isApiSuccess(dynamic response) {
+    final code = response.statusCode as int;
+    if (code < 200 || code >= 300) return false;
     try {
-      isSubmitting = true;
-      notifyListeners();
+      final decoded = jsonDecode(response.body as String);
+      if (decoded is Map &&
+          (decoded['success'] == false || decoded['isSuccess'] == false)) {
+        return false;
+      }
+    } catch (_) {}
+    return true;
+  }
 
-      String url = "${ApiConstant.baseUrl}api/short-parts/$partId";
-      ApiHelper apiHelper = ApiHelper();
-      var response = await apiHelper.putApiWithBody(url, body);
-      debugPrint(jsonEncode(body));
-      debugPrint(response.body);
+  /// The server's own explanation from a response body, or null. Reads the
+  /// API's `message`, Spring's default error body (`errors[]`, `error`),
+  /// problem+json (`detail`, `title`) and a nested `data.message`.
+  static String? backendMessageOf(dynamic response) {
+    final decoded = decodeJsonBody(response);
+    if (decoded is String && decoded.trim().isNotEmpty) return decoded.trim();
+    if (decoded is! Map) return null;
+    String? text(dynamic v) {
+      final t = v?.toString().trim();
+      return (t == null || t.isEmpty || t == 'null') ? null : t;
+    }
 
-      return response.statusCode == 200;
+    final errors = decoded['errors'];
+    final errorList = errors is List
+        ? [
+            for (final e in errors)
+              if (e is Map)
+                text(e['defaultMessage'] ?? e['message']) == null
+                    ? null
+                    : [
+                        if (text(e['field']) != null) '${e['field']}:',
+                        text(e['defaultMessage'] ?? e['message']),
+                      ].join(' ')
+              else
+                text(e),
+          ].whereType<String>().toList()
+        : const <String>[];
+    final data = decoded['data'];
+    return text(decoded['message']) ??
+        (errorList.isEmpty ? null : errorList.join('; ')) ??
+        text(decoded['detail']) ??
+        text(decoded['errorMessage']) ??
+        (data is Map ? text(data['message']) : null) ??
+        text(decoded['error']) ??
+        text(decoded['title']);
+  }
+
+  /// Message for a status the backend did not explain.
+  @visibleForTesting
+  static String statusFallbackMessage(int status, String what) {
+    switch (status) {
+      case 400:
+        return '$what was rejected by the server (400 Bad Request).';
+      case 401:
+        return 'Your session has expired. Please sign in again.';
+      case 403:
+        return 'You do not have permission to update this $what.';
+      case 404:
+        return '$what was not found (404). It may have been deleted.';
+      case 409:
+        return '$what conflicts with existing data (409).';
+    }
+    if (status >= 500) {
+      return 'The server could not save the $what (HTTP $status).';
+    }
+    return '$what could not be updated (HTTP $status).';
+  }
+
+  /// PUT [url] with [body]: success only when the API confirms it (2xx and
+  /// `success` not false). The backend's own message is returned either way;
+  /// fallbacks are used only when the server sent none.
+  Future<ShortApiResult> _putWithResult(
+    String url,
+    Map<String, dynamic> body, {
+    required String what,
+    required String successFallback,
+    String? Function(int status, String? message)? failureMessage,
+  }) async {
+    if (isSubmitting) {
+      return const ShortApiResult(false, 'An update is already in progress.');
+    }
+    isSubmitting = true;
+    notifyListeners();
+    // Development log: endpoint, method, payload, status, body, message.
+    // Headers (with the auth token) are never logged.
+    debugPrint("[$what update] PUT $url");
+    debugPrint("[$what update] payload: ${jsonEncode(body)}");
+    try {
+      final response = await ApiHelper().putApiWithBody(url, body);
+      final status = response.statusCode as int;
+      final message = backendMessageOf(response);
+      debugPrint("[$what update] status: $status");
+      debugPrint("[$what update] response: ${response.body}");
+      debugPrint("[$what update] message: $message");
+      if (isApiSuccess(response)) {
+        return ShortApiResult(true, message ?? successFallback);
+      }
+      return ShortApiResult(
+        false,
+        failureMessage?.call(status, message) ??
+            message ??
+            statusFallbackMessage(status, what),
+      );
+    } on TimeoutException {
+      debugPrint("[$what update] timed out");
+      return const ShortApiResult(false,
+          'The request timed out. Please check your connection and try again.');
+    } on http.ClientException catch (e) {
+      debugPrint("[$what update] network error: $e");
+      return const ShortApiResult(false,
+          'Could not reach the server. Please check your connection and try again.');
     } catch (e) {
-      debugPrint("❌ Update part error: $e");
-      return false;
+      debugPrint("[$what update] failed: $e");
+      return ShortApiResult(
+          false, 'The $what could not be updated: ${e.runtimeType}.');
     } finally {
       isSubmitting = false;
       notifyListeners();
     }
   }
+
+  /// Existing Update Short Part API (PUT /api/short-parts/{id}).
+  Future<ShortApiResult> updateShortPartWithResult(
+          Map<String, dynamic> body, String partId) =>
+      _putWithResult(
+        "${ApiConstant.baseUrl}api/short-parts/$partId",
+        body,
+        what: 'Episode',
+        successFallback: 'Episode updated successfully',
+        // A raw database error names no field; say which value is too long.
+        failureMessage: (status, message) =>
+            message != null && _dbErrorPattern.hasMatch(message)
+                ? partCreateFailureMessage(
+                    status: status, backendMessage: message, body: body)
+                : null,
+      );
+
+  Future<bool> updateShortPart(
+          Map<String, dynamic> body, String partId) async =>
+      (await updateShortPartWithResult(body, partId)).isSuccess;
+
+  /// Existing Update Short Master API (PUT /api/shortsMaster/{id}).
+  Future<ShortApiResult> updateShortMasterWithResult(
+          Map<String, dynamic> body, String shortId) =>
+      _putWithResult(
+        "${ApiConstant.baseUrl}api/shortsMaster/$shortId",
+        body,
+        what: 'Mini Series',
+        successFallback: 'Mini Series updated successfully',
+      );
 
   Future<bool> updateShortMaster(
-      Map<String, dynamic> body, String shortId) async {
-    try {
-      isSubmitting = true;
-      notifyListeners();
-      String url = "${ApiConstant.baseUrl}api/shortsMaster/$shortId";
-      ApiHelper apiHelper = ApiHelper();
-      var response = await apiHelper.putApiWithBody(url, body);
-      debugPrint(jsonEncode(body));
-      debugPrint(response.body);
+          Map<String, dynamic> body, String shortId) async =>
+      (await updateShortMasterWithResult(body, shortId)).isSuccess;
 
-      return response.statusCode == 200;
+  // ===========================================================================
+  // Edit Short Part: full record
+  // ===========================================================================
+
+  /// The full part record (description, audio and subtitle are not in the
+  /// series detail's part list). Null when it could not be loaded.
+  Future<ShortPartModel?> fetchShortPartById(String partId) async {
+    try {
+      final response =
+          await ApiHelper().getApi(ApiConstant.shortPartById(partId));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+      final decoded = decodeJsonBody(response);
+      final data =
+          decoded is Map && decoded['data'] is Map ? decoded['data'] : decoded;
+      if (data is! Map || (decoded is Map && decoded['success'] == false)) {
+        return null;
+      }
+      return ShortPartModel.fromJson(Map<String, dynamic>.from(data));
     } catch (e) {
-      debugPrint("❌ Update part error: $e");
-      return false;
-    } finally {
-      isSubmitting = false;
-      notifyListeners();
+      debugPrint("Load short part $partId failed: $e");
+      return null;
     }
   }
+
+  // ===========================================================================
+  // Edit Mini Series: cast & crew (existing Cast APIs, shortId-linked)
+  // ===========================================================================
+
+  /// Raw cast records of a short, or null when they could not be loaded
+  /// (callers must then not delete anything, since nothing is known).
+  Future<List<Map<String, dynamic>>?> loadShortCastRecords(int shortId) async {
+    if (shortId <= 0) return null;
+    try {
+      final response =
+          await ApiHelper().getApi(ApiConstant.getCastByShortId(shortId));
+      // A series without cast is answered with 404 by some endpoints.
+      if (response.statusCode == 404) return const [];
+      if (response.statusCode < 200 || response.statusCode >= 300) return null;
+      final decoded = decodeJsonBody(response);
+      final list = decoded is Map
+          ? (decoded["data"] ?? decoded["cast"] ?? const [])
+          : decoded;
+      if (list is! List) return const [];
+      return [
+        for (final m in list.whereType<Map>()) Map<String, dynamic>.from(m)
+      ];
+    } catch (e) {
+      debugPrint("Load short cast failed: $e");
+      return null;
+    }
+  }
+
+  /// Splits stored cast records into form entries. The cast API has no
+  /// cast/crew flag, so a record is crew when it says so (`isCrew`) or when
+  /// its name is in the series' `crewList` (the names saved as crew).
+  static ShortCastForm mapShortCastRecords(
+    List<Map<String, dynamic>> records, {
+    List<String>? crewNames,
+  }) {
+    final crewSet = {
+      for (final n in crewNames ?? const <String>[]) n.trim().toLowerCase()
+    };
+    final casts = <Map<String, String>>[];
+    final crews = <Map<String, String>>[];
+    final loaded = <int, Map<String, String>>{};
+    for (final item in records) {
+      final name = (item["name"] ?? item["castName"] ?? "").toString().trim();
+      final isCrew = item["isCrew"] == true ||
+          item["isCrew"] == "true" ||
+          item["crew"] == true ||
+          crewSet.contains(name.toLowerCase());
+      final castId = int.tryParse('${item["castId"] ?? item["id"] ?? ''}');
+      final map = <String, String>{
+        "name": name,
+        "role": (item["role"] ?? item["castRole"] ?? "").toString().trim(),
+        "image": (item["image"] ?? item["imageUrl"] ?? "").toString().trim(),
+        "description": (item["description"] ?? "").toString().trim(),
+        if (castId != null && castId > 0)
+          VideoProvider.castMemberIdKey: '$castId',
+        VideoProvider.castMemberCrewKey: isCrew ? 'true' : 'false',
+      };
+      if (castId != null && castId > 0) {
+        loaded[castId] = Map<String, String>.from(map);
+      }
+      (isCrew ? crews : casts).add(map);
+    }
+    return ShortCastForm(casts: casts, crews: crews, loaded: loaded);
+  }
+
+  /// Cast and crew of a series for the detail page: the stored cast
+  /// records (with image, role and description) split by the series'
+  /// `crewList`, plus any name saved only on the series itself
+  /// (`castList` / `crewList`) as a name-only entry. Duplicates (same kind,
+  /// name and role, ignoring case; or a name-only entry already shown) are
+  /// dropped. [records] null = cast API unavailable: names only.
+  static ({List<Map<String, String>> cast, List<Map<String, String>> crew})
+      castCrewForDisplay({
+    required List<Map<String, dynamic>>? records,
+    List<String>? castNames,
+    List<String>? crewNames,
+  }) {
+    final form = mapShortCastRecords(records ?? const [], crewNames: crewNames);
+    String norm(String? v) => (v ?? '').trim().toLowerCase();
+    List<Map<String, String>> unique(
+        List<Map<String, String>> members, List<String>? extraNames) {
+      final seen = <String>{};
+      final names = <String>{};
+      final out = <Map<String, String>>[];
+      for (final m in members) {
+        if (norm(m['name']).isEmpty) continue;
+        if (seen.add('${norm(m['name'])}|${norm(m['role'])}')) {
+          names.add(norm(m['name']));
+          out.add(m);
+        }
+      }
+      for (final n in extraNames ?? const <String>[]) {
+        if (norm(n).isEmpty || !names.add(norm(n))) continue;
+        out.add({'name': n.trim(), 'role': '', 'image': '', 'description': ''});
+      }
+      return out;
+    }
+
+    final crewSet = {for (final n in crewNames ?? const <String>[]) norm(n)};
+    return (
+      cast: unique(form.casts, [
+        for (final n in castNames ?? const <String>[])
+          if (!crewSet.contains(norm(n))) n
+      ]),
+      crew: unique(form.crews, crewNames),
+    );
+  }
+
+  /// Gives form entries without an ID the ID of the stored record with the
+  /// same kind, name and role (e.g. created by a save that later failed), so
+  /// a retry updates that record instead of inserting it again.
+  static void attachStoredCastIds(
+    List<Map<String, String>> members,
+    Map<int, Map<String, String>> loaded, {
+    required bool crew,
+  }) {
+    String norm(String? v) => (v ?? '').trim().toLowerCase();
+    final taken = {
+      for (final m in members)
+        if (int.tryParse(m[VideoProvider.castMemberIdKey] ?? '') != null)
+          int.parse(m[VideoProvider.castMemberIdKey]!)
+    };
+    for (final m in members) {
+      if (int.tryParse(m[VideoProvider.castMemberIdKey] ?? '') != null) {
+        continue;
+      }
+      for (final entry in loaded.entries) {
+        if (taken.contains(entry.key)) continue;
+        final r = entry.value;
+        if ((r[VideoProvider.castMemberCrewKey] == 'true') == crew &&
+            norm(r['name']) == norm(m['name']) &&
+            norm(r['role']) == norm(m['role'])) {
+          m[VideoProvider.castMemberIdKey] = '${entry.key}';
+          taken.add(entry.key);
+          break;
+        }
+      }
+    }
+  }
+
+  /// Saves a series' cast and crew through the existing Cast APIs without
+  /// duplicates: changed members are updated (PUT /api/Cast/Update),
+  /// removed ones deleted (DELETE /api/deleteCastBy/{id}) and only new ones
+  /// inserted (POST /api/saveCast), all linked by `shortId`.
+  Future<ShortApiResult> syncShortCastCrew({
+    required int shortId,
+    required Map<int, Map<String, String>> loaded,
+    required bool loadedForShort,
+    required List<Map<String, String>> casts,
+    required List<Map<String, String>> crews,
+  }) async {
+    final plan = VideoProvider.planCastSync(
+      loaded: loaded,
+      loadedForContent: loadedForShort,
+      casts: casts,
+      crews: crews,
+    );
+    if (plan.isEmpty) return const ShortApiResult(true, '');
+    final apiHelper = ApiHelper();
+    Map<String, dynamic> body(Map<String, String> m, int castId) => {
+          "castId": castId,
+          "contentId": 0,
+          "description": (m["description"] ?? "").trim(),
+          "image": (m["image"] ?? "").trim(),
+          "name": (m["name"] ?? "").trim(),
+          "role": (m["role"] ?? "").trim(),
+          "seasonId": 0,
+          "shortId": shortId,
+        };
+    String fail(dynamic res, String fallback) =>
+        backendMessageOf(res) ?? fallback;
+    try {
+      for (final m in plan.updates) {
+        final id = int.parse(m[VideoProvider.castMemberIdKey]!);
+        final res =
+            await apiHelper.putApiWithBody(ApiConstant.updateCast, body(m, id));
+        if (!isApiSuccess(res)) {
+          return ShortApiResult(
+              false, fail(res, 'Failed to update ${m["name"]}.'));
+        }
+      }
+      for (final id in plan.deletes) {
+        final res = await apiHelper.deleteApi(ApiConstant.deleteCastById(id));
+        if (!isApiSuccess(res)) {
+          return ShortApiResult(
+              false, fail(res, 'Failed to remove a cast/crew member.'));
+        }
+      }
+      for (final m in plan.creates) {
+        final res =
+            await apiHelper.postApiWithBody(ApiConstant.saveCast, body(m, 0));
+        if (!isApiSuccess(res)) {
+          return ShortApiResult(
+              false, fail(res, 'Failed to save ${m["name"]}.'));
+        }
+      }
+    } catch (e) {
+      debugPrint("Short cast/crew sync failed: $e");
+      return const ShortApiResult(
+          false, 'Cast and crew could not be saved. Check your connection.');
+    }
+    return const ShortApiResult(true, '');
+  }
+
+  // ===========================================================================
+  // Audio / subtitle files (same endpoints and response fields as Add Content)
+  // ===========================================================================
+
+  /// Checks an audio or subtitle file with Add Content's rules.
+  static String? validateShortMediaFile({
+    required String fileName,
+    required int sizeInBytes,
+    required ShortMediaKind kind,
+  }) {
+    final dot = fileName.lastIndexOf('.');
+    final ext = dot < 0 ? '' : fileName.substring(dot + 1).toLowerCase();
+    final mb = sizeInBytes / (1024 * 1024);
+    if (kind == ShortMediaKind.audio) {
+      if (!shortAudioExtensions.contains(ext)) {
+        return 'Audio must be MP3, WAV, AAC, or M4A.';
+      }
+      if (mb > 100) return 'Audio must be 100 MB or smaller.';
+    } else {
+      if (!shortSubtitleExtensions.contains(ext)) {
+        return 'Subtitle must be SRT or VTT.';
+      }
+      if (mb > 2) return 'Subtitle file must be 2 MB or smaller.';
+    }
+    return null;
+  }
+
+  static const shortAudioExtensions = ['mp3', 'wav', 'aac', 'm4a'];
+  static const shortSubtitleExtensions = ['srt', 'vtt'];
+
+  /// Uploads an audio (POST video-metadata/audio/extract → data.fullUrl) or
+  /// subtitle (POST video-metadata/subtitle/upload → data.fileUrl) file.
+  Future<ShortMediaUploadResult> uploadShortMediaFile({
+    required Uint8List bytes,
+    required String fileName,
+    required ShortMediaKind kind,
+  }) async {
+    final invalid = validateShortMediaFile(
+        fileName: fileName, sizeInBytes: bytes.lengthInBytes, kind: kind);
+    if (invalid != null) return ShortMediaUploadResult.failure(invalid);
+    final isAudio = kind == ShortMediaKind.audio;
+    try {
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse(isAudio
+            ? ApiConstant.uploadAudioMetadata
+            : ApiConstant.uploadSubtitle),
+      )
+        ..headers.addAll(await AuthService.authHeaders(includeJson: false))
+        ..files.add(
+            http.MultipartFile.fromBytes('file', bytes, filename: fileName));
+      final streamed = await request.send();
+      final response = await http.Response.fromStream(streamed);
+      final decoded = decodeJsonBody(response);
+      final message = backendMessageOf(response);
+      final ok = response.statusCode >= 200 &&
+          response.statusCode < 300 &&
+          !(decoded is Map && decoded['success'] == false) &&
+          // The audio endpoint must explicitly confirm (as in Add Content).
+          (!isAudio || (decoded is Map && decoded['success'] == true));
+      final data = decoded is Map ? decoded['data'] : null;
+      final url =
+          (data is Map ? (isAudio ? data['fullUrl'] : data['fileUrl']) : null)
+              ?.toString()
+              .trim();
+      if (!ok) {
+        return ShortMediaUploadResult.failure(message ??
+            '${isAudio ? 'Audio' : 'Subtitle'} upload failed (HTTP ${response.statusCode}).');
+      }
+      if (url == null || url.isEmpty) {
+        return ShortMediaUploadResult.failure(
+            '${isAudio ? 'Audio' : 'Subtitle'} uploaded, but the server did not return a file URL.');
+      }
+      return ShortMediaUploadResult.success(url, message);
+    } catch (e) {
+      debugPrint("Short ${kind.name} upload failed: $e");
+      return ShortMediaUploadResult.failure(
+          'Unable to upload the ${isAudio ? 'audio' : 'subtitle'}. Please try again.');
+    }
+  }
+}
+
+/// Outcome of an update call, with the message to show.
+class ShortApiResult {
+  final bool isSuccess;
+  final String message;
+  const ShortApiResult(this.isSuccess, this.message);
+}
+
+/// Cast and crew of a series split for the edit form, plus the stored
+/// records by castId (what a save compares against).
+class ShortCastForm {
+  final List<Map<String, String>> casts;
+  final List<Map<String, String>> crews;
+  final Map<int, Map<String, String>> loaded;
+  const ShortCastForm({
+    required this.casts,
+    required this.crews,
+    required this.loaded,
+  });
+}
+
+enum ShortMediaKind { audio, subtitle }
+
+class ShortMediaUploadResult {
+  final String? url;
+  final String? message;
+  final String? error;
+  const ShortMediaUploadResult.success(this.url, this.message) : error = null;
+  const ShortMediaUploadResult.failure(this.error)
+      : url = null,
+        message = null;
+  bool get isSuccess => url != null;
+}
+
+/// Outcome of creating a Mini Series (short master).
+class ShortCreateResult {
+  final bool isSuccess;
+  final ShortModel? short;
+  final int? shortId;
+
+  /// Backend message (or a specific fallback) to show the user.
+  final String message;
+
+  const ShortCreateResult.success({
+    this.short,
+    this.shortId,
+    required this.message,
+  }) : isSuccess = true;
+
+  const ShortCreateResult.failure(this.message)
+      : isSuccess = false,
+        short = null,
+        shortId = null;
+}
+
+/// Outcome of creating a Mini Series part, with the message to show.
+class PartCreateResult {
+  final bool isSuccess;
+  final String message;
+  const PartCreateResult(this.isSuccess, this.message);
 }

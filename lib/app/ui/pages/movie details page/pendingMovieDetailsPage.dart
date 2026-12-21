@@ -18,7 +18,8 @@ class PendingMovieDetailsPage extends StatefulWidget {
   const PendingMovieDetailsPage({super.key, required this.movieId});
 
   @override
-  State<PendingMovieDetailsPage> createState() => _PendingMovieDetailsPageState();
+  State<PendingMovieDetailsPage> createState() =>
+      _PendingMovieDetailsPageState();
 }
 
 class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
@@ -49,7 +50,8 @@ class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
     _controller = null;
 
     if (_movie != null) {
-      final trailerUrl = (_movie!['trailer_url'] ?? _movie!['trailerUrl'] ?? '').toString();
+      final trailerUrl =
+          (_movie!['trailer_url'] ?? _movie!['trailerUrl'] ?? '').toString();
       final videoId = YoutubePlayer.convertUrlToId(trailerUrl);
       if (videoId != null && videoId.isNotEmpty) {
         _controller = YoutubePlayerController(
@@ -72,7 +74,10 @@ class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
 
   List<String> _getPosters(dynamic posterData) {
     if (posterData is List) {
-      return posterData.map((e) => e.toString()).where((e) => e.trim().isNotEmpty).toList();
+      return posterData
+          .map((e) => e.toString())
+          .where((e) => e.trim().isNotEmpty)
+          .toList();
     }
     if (posterData is String && posterData.trim().isNotEmpty) {
       return [posterData.trim()];
@@ -84,7 +89,7 @@ class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
   Widget build(BuildContext context) {
     var selectedThemeData =
         Provider.of<ThemeProvider>(context, listen: true).getTheme;
-    
+
     final movie = _movie;
 
     if (movie == null) {
@@ -93,6 +98,8 @@ class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
           title: const Text('Movie Details'),
           centerTitle: true,
           backgroundColor: Colors.transparent,
+          foregroundColor: selectedThemeData.canvasColor,
+          iconTheme: IconThemeData(color: selectedThemeData.canvasColor),
         ),
         body: const Center(
           child: Text('Movie not found.'),
@@ -238,7 +245,8 @@ class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
                       ),
                       Expanded(
                         flex: 3,
-                        child: controller == null || controller.initialVideoId.isEmpty
+                        child: controller == null ||
+                                controller.initialVideoId.isEmpty
                             ? const Center(
                                 child: Text(
                                   'Trailer not available',
@@ -397,7 +405,10 @@ class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if ((movie['trailer_url'] ?? movie['trailerUrl'] ?? '').toString().trim().isNotEmpty)
+                  if ((movie['trailer_url'] ?? movie['trailerUrl'] ?? '')
+                      .toString()
+                      .trim()
+                      .isNotEmpty)
                     ActionButtonWidget(
                       label: 'Watch Trailer',
                       icon: Icons.play_circle_fill,
@@ -405,13 +416,19 @@ class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) =>
-                                TrailerPage(trailerUrl: (movie['trailer_url'] ?? movie['trailerUrl'] ?? '').toString()),
+                            builder: (context) => TrailerPage(
+                                trailerUrl: (movie['trailer_url'] ??
+                                        movie['trailerUrl'] ??
+                                        '')
+                                    .toString()),
                           ),
                         );
                       },
                     ),
-                  if ((movie['teaser_url'] ?? movie['teaserUrl'] ?? '').toString().trim().isNotEmpty) ...[
+                  if ((movie['teaser_url'] ?? movie['teaserUrl'] ?? '')
+                      .toString()
+                      .trim()
+                      .isNotEmpty) ...[
                     const SizedBox(width: 12),
                     ActionButtonWidget(
                       label: 'Watch Teaser',
@@ -420,8 +437,11 @@ class _PendingMovieDetailsPageState extends State<PendingMovieDetailsPage> {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) =>
-                                TrailerPage(trailerUrl: (movie['teaser_url'] ?? movie['teaserUrl'] ?? '').toString()),
+                            builder: (context) => TrailerPage(
+                                trailerUrl: (movie['teaser_url'] ??
+                                        movie['teaserUrl'] ??
+                                        '')
+                                    .toString()),
                           ),
                         );
                       },

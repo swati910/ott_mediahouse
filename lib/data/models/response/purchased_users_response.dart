@@ -21,8 +21,9 @@ class PurchasedUsersResponse {
             ? json["statusCode"]
             : int.tryParse(json["statusCode"]?.toString() ?? ''),
         data: json["data"] != null
-            ? PurchasedUsersData.fromJson(
-                json["data"] is Map ? Map<String, dynamic>.from(json["data"]) : {})
+            ? PurchasedUsersData.fromJson(json["data"] is Map
+                ? Map<String, dynamic>.from(json["data"])
+                : {})
             : null,
       );
 
@@ -51,20 +52,26 @@ class PurchasedUsersData {
 
   factory PurchasedUsersData.fromJson(Map<String, dynamic> json) {
     List<PurchasedUserItem> parsedUsers = [];
-    final rawList = json["content"] ?? json["users"] ?? json["userList"] ?? json["data"];
+    final rawList =
+        json["content"] ?? json["users"] ?? json["userList"] ?? json["data"];
     if (rawList is List) {
       parsedUsers = rawList
           .whereType<Map>()
-          .map((item) => PurchasedUserItem.fromJson(Map<String, dynamic>.from(item)))
+          .map((item) =>
+              PurchasedUserItem.fromJson(Map<String, dynamic>.from(item)))
           .toList();
     }
 
     return PurchasedUsersData(
       users: parsedUsers,
-      totalElements: _readInt(json["totalElements"] ?? json["totalCount"] ?? parsedUsers.length) ??
+      totalElements: _readInt(json["totalElements"] ??
+              json["totalCount"] ??
+              parsedUsers.length) ??
           parsedUsers.length,
       totalPages: _readInt(json["totalPages"] ?? 1) ?? 1,
-      currentPage: _readInt(json["number"] ?? json["currentPage"] ?? json["page"] ?? 0) ?? 0,
+      currentPage: _readInt(
+              json["number"] ?? json["currentPage"] ?? json["page"] ?? 0) ??
+          0,
       pageSize: _readInt(json["size"] ?? json["pageSize"] ?? 10) ?? 10,
     );
   }
@@ -107,7 +114,8 @@ class PurchasedUserItem {
     this.transactionId,
   });
 
-  factory PurchasedUserItem.fromJson(Map<String, dynamic> json) => PurchasedUserItem(
+  factory PurchasedUserItem.fromJson(Map<String, dynamic> json) =>
+      PurchasedUserItem(
         id: _readInt(json["id"]),
         userId: _readInt(json["userId"] ?? json["user_id"]),
         userName: json["userName"]?.toString() ??
@@ -130,8 +138,11 @@ class PurchasedUserItem {
         state: json["state"]?.toString(),
         city: json["city"]?.toString(),
         country: json["country"]?.toString() ?? "India",
-        paymentStatus: json["paymentStatus"]?.toString() ?? json["status"]?.toString() ?? "COMPLETED",
-        transactionId: json["transactionId"]?.toString() ?? json["txnId"]?.toString(),
+        paymentStatus: json["paymentStatus"]?.toString() ??
+            json["status"]?.toString() ??
+            "COMPLETED",
+        transactionId:
+            json["transactionId"]?.toString() ?? json["txnId"]?.toString(),
       );
 
   Map<String, dynamic> toJson() => {

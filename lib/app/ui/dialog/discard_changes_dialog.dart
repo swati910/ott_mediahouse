@@ -24,15 +24,14 @@ class DiscardChangesDialog extends StatelessWidget {
 
     // Instagram style dialog styling
     final cardBg = isDark ? const Color(0xFF262626) : Colors.white;
-    final dividerColor = isDark
-        ? const Color(0xFF363636)
-        : Colors.black.withOpacity(0.08);
+    final dividerColor =
+        isDark ? const Color(0xFF363636) : Colors.black.withOpacity(0.08);
     final titleColor = isDark ? Colors.white : const Color(0xFF262626);
-    final subtitleColor = isDark
-        ? const Color(0xFFA8A8A8)
-        : const Color(0xFF737373);
+    final subtitleColor =
+        isDark ? const Color(0xFFA8A8A8) : const Color(0xFF737373);
     const discardColor = Color(0xFFED4956); // Instagram alert red
-    final saveDraftColor = isDark ? const Color(0xFF3897F0) : theme.primaryColor;
+    final saveDraftColor =
+        isDark ? const Color(0xFF3897F0) : theme.primaryColor;
 
     return Center(
       child: Material(
@@ -91,7 +90,8 @@ class DiscardChangesDialog extends StatelessWidget {
                 title: 'Discard',
                 textColor: discardColor,
                 isBold: true,
-                onTap: () => Navigator.of(context).pop(DiscardDialogAction.discard),
+                onTap: () =>
+                    Navigator.of(context).pop(DiscardDialogAction.discard),
               ),
 
               Divider(height: 1, thickness: 1, color: dividerColor),

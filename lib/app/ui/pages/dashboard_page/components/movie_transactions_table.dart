@@ -10,10 +10,14 @@ class MovieTransactionsTable extends StatelessWidget {
   final List<MovieTransaction> transactions;
   final bool isLoading;
 
+  /// Load error; shown instead of the "no transactions" empty state.
+  final String? error;
+
   const MovieTransactionsTable({
     super.key,
     required this.transactions,
     this.isLoading = false,
+    this.error,
   });
 
   String _formatCurrency(double? amount) {
@@ -34,6 +38,10 @@ class MovieTransactionsTable extends StatelessWidget {
   void _showTransactionAuditDialog(BuildContext context, MovieTransaction txn) {
     final theme = Provider.of<ThemeProvider>(context, listen: false).getTheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Requested once per opening; the dialog's rebuilds reuse it (it was
+    // created inside the builder, refetching on every rebuild).
+    final auditFuture = Provider.of<SettelementProvider>(context, listen: false)
+        .fetchTransactionSettlementAudit(txn.transactionId ?? '');
 
     showDialog(
       context: context,
@@ -42,18 +50,19 @@ class MovieTransactionsTable extends StatelessWidget {
           builder: (dialogCtx, setDialogState) {
             return Dialog(
               backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 520),
                 padding: const EdgeInsets.all(24),
                 child: FutureBuilder(
-                  future: Provider.of<SettelementProvider>(context, listen: false)
-                      .fetchTransactionSettlementAudit(txn.transactionId ?? ''),
+                  future: auditFuture,
                   builder: (context, snapshot) {
                     final audit = Provider.of<SettelementProvider>(context)
                         .selectedTransactionAudit
                         ?.data;
-                    final isAuditLoading = snapshot.connectionState == ConnectionState.waiting;
+                    final isAuditLoading =
+                        snapshot.connectionState == ConnectionState.waiting;
 
                     return Column(
                       mainAxisSize: MainAxisSize.min,
@@ -71,6 +80,7 @@ class MovieTransactionsTable extends StatelessWidget {
                               ),
                             ),
                             IconButton(
+                              color: theme.canvasColor.withValues(alpha: .7),
                               icon: const Icon(Icons.close, size: 20),
                               onPressed: () => Navigator.of(ctx).pop(),
                             ),
@@ -94,7 +104,8 @@ class MovieTransactionsTable extends StatelessWidget {
                         else ...[
                           _auditRow(
                             'Customer Payment (Gross)',
-                            _formatCurrency(audit?.grossAmount ?? txn.customerPayment),
+                            _formatCurrency(
+                                audit?.grossAmount ?? txn.customerPayment),
                             isDark: isDark,
                             isBold: true,
                           ),
@@ -106,7 +117,8 @@ class MovieTransactionsTable extends StatelessWidget {
                           ),
                           _auditRow(
                             'Base Amount (Excl. Tax)',
-                            _formatCurrency(audit?.baseAmount ?? txn.baseAmount),
+                            _formatCurrency(
+                                audit?.baseAmount ?? txn.baseAmount),
                             isDark: isDark,
                           ),
                           _auditRow(
@@ -117,18 +129,21 @@ class MovieTransactionsTable extends StatelessWidget {
                           ),
                           _auditRow(
                             'Net Distributable Revenue',
-                            _formatCurrency(audit?.netRevenue ?? txn.netRevenue),
+                            _formatCurrency(
+                                audit?.netRevenue ?? txn.netRevenue),
                             isDark: isDark,
                             isHighlight: true,
                           ),
                           _auditRow(
                             'Platform Share',
-                            _formatCurrency(audit?.platformShare ?? txn.adminRevenueShare),
+                            _formatCurrency(
+                                audit?.platformShare ?? txn.adminRevenueShare),
                             isDark: isDark,
                           ),
                           _auditRow(
                             'Production House Gross Share',
-                            _formatCurrency(audit?.mediaHouseShare ?? txn.mediaHouseRevenueShare),
+                            _formatCurrency(audit?.mediaHouseShare ??
+                                txn.mediaHouseRevenueShare),
                             isDark: isDark,
                           ),
                           if (audit?.tdsAmount != null && audit!.tdsAmount! > 0)
@@ -141,7 +156,8 @@ class MovieTransactionsTable extends StatelessWidget {
                           const Divider(height: 20, thickness: 1.5),
                           _auditRow(
                             'Final Net Payout',
-                            _formatCurrency(audit?.finalDisbursedAmount ?? txn.mediaHouseRevenueShare),
+                            _formatCurrency(audit?.finalDisbursedAmount ??
+                                txn.mediaHouseRevenueShare),
                             isDark: isDark,
                             isFinal: true,
                           ),
@@ -198,21 +214,29 @@ class MovieTransactionsTable extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: isFinal ? 14 : 12,
-              fontWeight: (isBold || isFinal || isHighlight) ? FontWeight.bold : FontWeight.w500,
-              color: isFinal
-                  ? const Color(0xFF10B981)
-                  : (isDark ? Colors.white70 : Colors.black87),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: isFinal ? 14 : 12,
+                fontWeight: (isBold || isFinal || isHighlight)
+                    ? FontWeight.bold
+                    : FontWeight.w500,
+                color: isFinal
+                    ? const Color(0xFF10B981)
+                    : (isDark ? Colors.white70 : Colors.black87),
+              ),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             value,
+            textAlign: TextAlign.right,
             style: TextStyle(
               fontSize: isFinal ? 15 : 13,
-              fontWeight: (isBold || isFinal || isHighlight) ? FontWeight.bold : FontWeight.w600,
+              fontWeight: (isBold || isFinal || isHighlight)
+                  ? FontWeight.bold
+                  : FontWeight.w600,
               color: valColor,
             ),
           ),
@@ -246,47 +270,53 @@ class MovieTransactionsTable extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.teal.withValues(alpha: .12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.receipt_long_rounded,
-                      color: Colors.teal,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Recent Movie Transactions',
-                        style: TextStyle(
-                          fontSize: isMobile ? 16 : 18,
-                          fontWeight: FontWeight.bold,
-                          color: theme.canvasColor,
-                        ),
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.withValues(alpha: .12),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Itemized revenue per title and customer purchase',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: theme.canvasColor.withValues(alpha: .6),
-                        ),
+                      child: const Icon(
+                        Icons.receipt_long_rounded,
+                        color: Colors.teal,
+                        size: 22,
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Recent Purchase Transactions',
+                            style: TextStyle(
+                              fontSize: isMobile ? 16 : 18,
+                              fontWeight: FontWeight.bold,
+                              color: theme.canvasColor,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Itemized revenue per title and customer purchase',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: theme.canvasColor.withValues(alpha: .6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               if (transactions.isNotEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: theme.primaryColor.withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(20),
@@ -310,6 +340,22 @@ class MovieTransactionsTable extends StatelessWidget {
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
             )
+          else if (error != null && transactions.isEmpty)
+            Padding(
+              key: const Key('transactionsError'),
+              padding: const EdgeInsets.symmetric(vertical: 32),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(Icons.error_outline, color: theme.primaryColor),
+                    const SizedBox(height: 10),
+                    Text(error!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: theme.canvasColor)),
+                  ],
+                ),
+              ),
+            )
           else if (transactions.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
@@ -323,7 +369,7 @@ class MovieTransactionsTable extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'No movie transactions found yet.',
+                      'No purchase transactions found yet.',
                       style: TextStyle(
                         fontSize: 14,
                         color: theme.canvasColor.withValues(alpha: .6),
@@ -349,7 +395,8 @@ class MovieTransactionsTable extends StatelessWidget {
     );
   }
 
-  Widget _desktopTable(BuildContext context, List<MovieTransaction> list, ThemeData theme) {
+  Widget _desktopTable(
+      BuildContext context, List<MovieTransaction> list, ThemeData theme) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: DataTable(
@@ -359,15 +406,33 @@ class MovieTransactionsTable extends StatelessWidget {
           theme.scaffoldBackgroundColor.withValues(alpha: .5),
         ),
         columns: const [
-          DataColumn(label: Text('Txn ID', style: TextStyle(fontWeight: FontWeight.bold))),
-          DataColumn(label: Text('Movie Title', style: TextStyle(fontWeight: FontWeight.bold))),
-          DataColumn(label: Text('Period', style: TextStyle(fontWeight: FontWeight.bold))),
-          DataColumn(label: Text('Customer Paid', style: TextStyle(fontWeight: FontWeight.bold))),
-          DataColumn(label: Text('Base (Excl. Tax)', style: TextStyle(fontWeight: FontWeight.bold))),
-          DataColumn(label: Text('Your Share', style: TextStyle(fontWeight: FontWeight.bold))),
-          DataColumn(label: Text('Platform Share', style: TextStyle(fontWeight: FontWeight.bold))),
-          DataColumn(label: Text('Status', style: TextStyle(fontWeight: FontWeight.bold))),
-          DataColumn(label: Text('Audit', style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label: Text('Txn ID',
+                  style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label: Text('Movie Title',
+                  style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label: Text('Period',
+                  style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label: Text('Customer Paid',
+                  style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label: Text('Base (Excl. Tax)',
+                  style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label: Text('Your Share',
+                  style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label: Text('Platform Share',
+                  style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label: Text('Status',
+                  style: TextStyle(fontWeight: FontWeight.bold))),
+          DataColumn(
+              label:
+                  Text('Audit', style: TextStyle(fontWeight: FontWeight.bold))),
         ],
         rows: list.map((txn) {
           final isCompleted = (txn.status ?? '').toUpperCase() == 'COMPLETED';
@@ -380,7 +445,8 @@ class MovieTransactionsTable extends StatelessWidget {
               DataCell(Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.movie_outlined, size: 16, color: Colors.blueGrey),
+                  const Icon(Icons.movie_outlined,
+                      size: 16, color: Colors.blueGrey),
                   const SizedBox(width: 6),
                   Text(
                     txn.movieTitle ?? 'Movie #${txn.movieId ?? ""}',
@@ -412,7 +478,8 @@ class MovieTransactionsTable extends StatelessWidget {
               )),
               DataCell(
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: isCompleted
                         ? Colors.green.withValues(alpha: .15)
@@ -424,7 +491,9 @@ class MovieTransactionsTable extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: isCompleted ? Colors.green.shade700 : Colors.orange.shade800,
+                      color: isCompleted
+                          ? Colors.green.shade700
+                          : Colors.orange.shade800,
                     ),
                   ),
                 ),
@@ -432,6 +501,7 @@ class MovieTransactionsTable extends StatelessWidget {
               DataCell(
                 IconButton(
                   tooltip: 'View Audit & Breakdown',
+                  color: theme.canvasColor.withValues(alpha: .7),
                   icon: const Icon(Icons.analytics_outlined, size: 18),
                   onPressed: () => _showTransactionAuditDialog(context, txn),
                 ),
@@ -443,7 +513,8 @@ class MovieTransactionsTable extends StatelessWidget {
     );
   }
 
-  Widget _mobileTransactionCard(BuildContext context, MovieTransaction txn, ThemeData theme) {
+  Widget _mobileTransactionCard(
+      BuildContext context, MovieTransaction txn, ThemeData theme) {
     final isCompleted = (txn.status ?? '').toUpperCase() == 'COMPLETED';
 
     return Container(
@@ -462,7 +533,8 @@ class MovieTransactionsTable extends StatelessWidget {
               Expanded(
                 child: Text(
                   txn.movieTitle ?? 'Movie #${txn.movieId ?? ""}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 14),
                 ),
               ),
               Container(
@@ -478,7 +550,9 @@ class MovieTransactionsTable extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
-                    color: isCompleted ? Colors.green.shade700 : Colors.orange.shade800,
+                    color: isCompleted
+                        ? Colors.green.shade700
+                        : Colors.orange.shade800,
                   ),
                 ),
               ),
@@ -510,7 +584,8 @@ class MovieTransactionsTable extends StatelessWidget {
                   ),
                   Text(
                     _formatCurrency(txn.customerPayment),
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 13),
                   ),
                 ],
               ),
@@ -542,7 +617,8 @@ class MovieTransactionsTable extends StatelessWidget {
             child: TextButton.icon(
               onPressed: () => _showTransactionAuditDialog(context, txn),
               icon: const Icon(Icons.analytics_outlined, size: 14),
-              label: const Text('View Breakdown', style: TextStyle(fontSize: 11)),
+              label:
+                  const Text('View Breakdown', style: TextStyle(fontSize: 11)),
             ),
           ),
         ],

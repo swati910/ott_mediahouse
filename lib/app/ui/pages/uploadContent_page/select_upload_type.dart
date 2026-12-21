@@ -178,7 +178,7 @@ class _DialogHeader extends StatelessWidget {
           IconButton(
             tooltip: 'Close',
             onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.close_rounded),
+            icon: Icon(Icons.close_rounded, color: theme.canvasColor),
             style: IconButton.styleFrom(
               backgroundColor: theme.canvasColor.withValues(alpha: 0.06),
             ),

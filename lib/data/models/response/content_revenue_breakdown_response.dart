@@ -21,8 +21,9 @@ class ContentRevenueBreakdownResponse {
             ? json["statusCode"]
             : int.tryParse(json["statusCode"]?.toString() ?? ''),
         data: json["data"] != null
-            ? ContentRevenueBreakdownData.fromJson(
-                json["data"] is Map ? Map<String, dynamic>.from(json["data"]) : {})
+            ? ContentRevenueBreakdownData.fromJson(json["data"] is Map
+                ? Map<String, dynamic>.from(json["data"])
+                : {})
             : null,
       );
 
@@ -74,15 +75,21 @@ class ContentRevenueBreakdownData {
   factory ContentRevenueBreakdownData.fromJson(Map<String, dynamic> json) =>
       ContentRevenueBreakdownData(
         contentId: _readInt(json["contentId"] ?? json["id"]),
-        contentName: json["contentName"]?.toString() ?? json["name"]?.toString(),
-        contentType: json["contentType"]?.toString() ?? json["type"]?.toString(),
-        totalPurchases: _readInt(json["totalPurchases"] ?? json["purchaseCount"]),
+        contentName:
+            json["contentName"]?.toString() ?? json["name"]?.toString(),
+        contentType:
+            json["contentType"]?.toString() ?? json["type"]?.toString(),
+        totalPurchases:
+            _readInt(json["totalPurchases"] ?? json["purchaseCount"]),
         totalViews: _readInt(json["totalViews"] ?? json["views"]),
         customerPayment: _readDouble(json["customerPayment"] ??
             json["Customer Payment"] ??
             json["grossRevenue"] ??
             json["totalRevenue"]),
-        gst: _readDouble(json["gst"] ?? json["GST"] ?? json["gstCharges"] ?? json["gstAmount"]),
+        gst: _readDouble(json["gst"] ??
+            json["GST"] ??
+            json["gstCharges"] ??
+            json["gstAmount"]),
         gatewayFee: _readDouble(json["gatewayFee"] ??
             json["Gateway Fee"] ??
             json["paymentGatewayFees"] ??
@@ -93,13 +100,16 @@ class ContentRevenueBreakdownData {
             json["productionHouseRevenue"] ??
             json["mediaHouseGrossRevenue"]),
         tds: _readDouble(json["tds"] ?? json["TDS"] ?? json["tax"]),
-        payoutFee: _readDouble(json["payoutFee"] ?? json["Payout Fee"] ?? json["payoutCharges"]),
+        payoutFee: _readDouble(
+            json["payoutFee"] ?? json["Payout Fee"] ?? json["payoutCharges"]),
         finalNetRevenue: _readDouble(json["finalNetRevenue"] ??
             json["Final Net Revenue"] ??
             json["finalProductionHouseRevenue"] ??
             json["mediaHouseNetRevenue"]),
-        platformRevenue: _readDouble(json["platformRevenue"] ?? json["Platform Revenue"]),
-        promoterRevenue: _readDouble(json["promoterRevenue"] ?? json["Promoter Revenue"]),
+        platformRevenue:
+            _readDouble(json["platformRevenue"] ?? json["Platform Revenue"]),
+        promoterRevenue:
+            _readDouble(json["promoterRevenue"] ?? json["Promoter Revenue"]),
       );
 
   Map<String, dynamic> toJson() => {

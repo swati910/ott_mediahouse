@@ -22,7 +22,6 @@ class RouteGenerator {
         return buildRoute(SignInPage(), settings: settings);
 
       case AppRoutes.entry:
-        bool isLoggedIn = settings.arguments as bool;
         return buildRoute(SplashScreen(), settings: settings);
 
       case AppRoutes.home:
@@ -87,14 +86,16 @@ class RouteGenerator {
   }
 
   static Route<dynamic> _errorRoute() {
-    return MaterialPageRoute(builder: (_) {
+    return MaterialPageRoute(builder: (context) {
+      final theme = Theme.of(context);
       return Scaffold(
         appBar: AppBar(
           backgroundColor: Colors.transparent,
-          title: const Text(
+          iconTheme: IconThemeData(color: theme.canvasColor),
+          title: Text(
             'Exit App',
             style: TextStyle(
-              color: Colors.black,
+              color: theme.canvasColor,
               fontWeight: FontWeight.bold,
             ),
           ),

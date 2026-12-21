@@ -471,8 +471,7 @@ class _MovieRevenueGraphState extends State<MovieRevenueGraph> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                _chip(theme,
-                    'Revenue Total: ${formatAmount(_revenueTotal)}'),
+                _chip(theme, 'Revenue Total: ${formatAmount(_revenueTotal)}'),
                 _chip(theme, 'Views Total: ${_viewsTotal.toStringAsFixed(0)}'),
                 _chip(theme, 'Likes Total: ${_likesTotal.toStringAsFixed(0)}'),
               ],
@@ -519,7 +518,8 @@ class _MovieRevenueGraphState extends State<MovieRevenueGraph> {
                     setState(() {});
                     await _applyCurrentFilters();
                   },
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  icon: Icon(Icons.refresh_rounded,
+                      size: 18, color: theme.canvasColor),
                 ),
               ],
             ),

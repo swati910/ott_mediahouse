@@ -218,12 +218,15 @@ class _SettlementPageState extends State<SettlementPage> {
                 )),
       );
 
-  Widget _pagination(SettelementProvider provider, ThemeData theme) => Row(
-        mainAxisAlignment: MainAxisAlignment.end,
+  // Wrap (not Row): the bar is ~420px wide and wraps on phones.
+  Widget _pagination(SettelementProvider provider, ThemeData theme) => Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 8,
         children: [
           Text('${provider.totalElements} records',
               style: TextStyle(color: theme.canvasColor.withValues(alpha: .7))),
-          const SizedBox(width: 16),
           DropdownButton<int>(
               value: provider.pageSize,
               dropdownColor: theme.cardColor,
@@ -234,7 +237,6 @@ class _SettlementPageState extends State<SettlementPage> {
               onChanged: (size) {
                 if (size != null) provider.changePageSize(size);
               }),
-          const SizedBox(width: 12),
           if (provider.isLoadingMore)
             const SizedBox(
                 width: 24,

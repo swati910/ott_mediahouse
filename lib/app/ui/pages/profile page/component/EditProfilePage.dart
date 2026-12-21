@@ -1,3 +1,4 @@
+import 'package:media_house/app/widget/firm_type_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:media_house/app/provider/themeProvider.dart';
 import 'package:media_house/app/widget/custom_textfield.dart';
@@ -39,17 +40,48 @@ class _EditProfilePageState extends State<EditProfilePage>
     });
   }
 
+  /// Set when loading finished without production house details (request
+  /// failed or returned nothing), so an error with Retry replaces the
+  /// spinner instead of it spinning forever.
+  String? _loadError;
+  bool _loading = true;
+
   Future<void> getData() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+      });
+    }
     final localSharePreferences = LocalSharePreferences();
     final user = await localSharePreferences.getUser();
+    String? error;
 
     if (user?.id != null && mounted) {
       final provider = Provider.of<MediaHouseProvider>(context, listen: false);
-      await provider.fetchMediaHouseByUserId(user!.id!);
+      try {
+        await provider.fetchMediaHouseByUserId(user!.id!);
+      } catch (e) {
+        debugPrint('Edit profile load failed: $e');
+        error = 'Unable to load your production house details. '
+            'Please check your connection and try again.';
+      }
       if (mounted) {
         _confirmBankAccountController.text =
             provider.bankAccountNumberController.text;
+        if (error == null && provider.mediaHouse.id == null) {
+          error = 'Production house details were not found for this '
+              'account.';
+        }
       }
+    } else {
+      error = 'Your session details are missing. Please sign in again.';
+    }
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _loadError = error;
+      });
     }
   }
 
@@ -108,7 +140,8 @@ class _EditProfilePageState extends State<EditProfilePage>
         context,
         UserMessage.resolve(
           apiMessage: result['message']?.toString(),
-          fallbackMessage: 'Unable to update personal details. Please try again.',
+          fallbackMessage:
+              'Unable to update personal details. Please try again.',
         ),
         isSuccess: false,
       );
@@ -184,7 +217,8 @@ class _EditProfilePageState extends State<EditProfilePage>
         context,
         UserMessage.resolve(
           apiMessage: result['message']?.toString(),
-          fallbackMessage: 'Unable to update address details. Please try again.',
+          fallbackMessage:
+              'Unable to update address details. Please try again.',
         ),
         isSuccess: false,
       );
@@ -209,9 +243,34 @@ class _EditProfilePageState extends State<EditProfilePage>
               title: const Text('Edit Production House Profile'),
             ),
             body: Center(
-              child: CircularProgressIndicator(
-                color: selectedThemeData.primaryColor,
-              ),
+              child: _loading || _loadError == null
+                  ? CircularProgressIndicator(
+                      color: selectedThemeData.primaryColor,
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        key: const Key('editProfileLoadError'),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.error_outline,
+                              size: 40, color: selectedThemeData.primaryColor),
+                          const SizedBox(height: 12),
+                          Text(
+                            _loadError!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                color: selectedThemeData.canvasColor),
+                          ),
+                          const SizedBox(height: 12),
+                          TextButton.icon(
+                            onPressed: getData,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    ),
             ),
           );
         }
@@ -304,7 +363,8 @@ class _EditProfilePageState extends State<EditProfilePage>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: selectedThemeData.primaryColor.withValues(alpha: 0.3),
+                        color: selectedThemeData.primaryColor
+                            .withValues(alpha: 0.3),
                         width: 3,
                       ),
                       boxShadow: [
@@ -437,78 +497,15 @@ class _EditProfilePageState extends State<EditProfilePage>
 
   Widget _buildFirmTypeDropdown(
       MediaHouseProvider provider, ThemeData selectedThemeData) {
-    final firmTypes = [
-      'Private Limited (Pvt Ltd)',
-      'Sole Proprietorship',
-      'Partnership Firm',
-      'Limited Liability Partnership (LLP)',
-      'Public Limited',
-      'Individual / Freelance Studio',
-    ];
-
-    final currentVal = provider.firmTypeController.text;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          RichText(
-            text: const TextSpan(
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: Colors.black87,
-              ),
-              children: [
-                TextSpan(text: 'Firm / Business Type'),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            key: ValueKey(currentVal),
-            initialValue: firmTypes.contains(currentVal) ? currentVal : null,
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: selectedThemeData.cardColor.withValues(alpha: 0.05),
-              prefixIcon: const Icon(Icons.category_outlined, size: 20),
-              hintText: 'Select Firm Type',
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                  color: selectedThemeData.dividerColor,
-                  width: 1,
-                ),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                  color: selectedThemeData.dividerColor.withValues(alpha: 0.6),
-                  width: 1,
-                ),
-              ),
-            ),
-            items: firmTypes
-                .map((type) => DropdownMenuItem(
-                      value: type,
-                      child: Text(type, style: const TextStyle(fontSize: 14)),
-                    ))
-                .toList(),
-            onChanged: (val) {
-              if (val != null) {
-                setState(() {
-                  provider.firmTypeController.text = val;
-                });
-              }
-            },
-          ),
-        ],
-      ),
+    // The shared Firm Type dropdown used by registration: same options,
+    // same submitted values, theme-aware in Light and Dark. The stored
+    // value is preselected (legacy values normalized, unknown ones kept).
+    return FirmTypeDropdown(
+      label: 'Firm / Business Type',
+      isRequired: false,
+      value: provider.firmTypeController.text,
+      onChanged: (value) =>
+          setState(() => provider.firmTypeController.text = value),
     );
   }
 
@@ -579,23 +576,32 @@ class _EditProfilePageState extends State<EditProfilePage>
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
+                  color: selectedThemeData.cardColor,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.grey.shade300),
+                  border: Border.all(color: selectedThemeData.dividerColor),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                // Wraps the account number under the label on narrow
+                // screens instead of overflowing.
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 6,
                   children: [
                     Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.lock_outline_rounded,
-                            size: 18, color: Colors.grey.shade700),
+                            size: 18,
+                            color: selectedThemeData.canvasColor
+                                .withValues(alpha: 0.7)),
                         const SizedBox(width: 8),
                         Text(
                           "Current Linked Account:",
                           style: TextStyle(
                             fontSize: 13,
-                            color: Colors.grey.shade700,
+                            color: selectedThemeData.canvasColor
+                                .withValues(alpha: 0.7),
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -604,11 +610,11 @@ class _EditProfilePageState extends State<EditProfilePage>
                     Text(
                       _maskAccountNumber(
                           provider.bankAccountNumberController.text),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
                         letterSpacing: 1.2,
-                        color: Colors.black87,
+                        color: selectedThemeData.canvasColor,
                       ),
                     ),
                   ],

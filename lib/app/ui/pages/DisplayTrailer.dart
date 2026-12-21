@@ -176,7 +176,7 @@ class _TrailerPageState extends State<TrailerPage> with WidgetsBindingObserver {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-      _errorMessage = 'Unable to load the media. Please try again.';
+        _errorMessage = 'Unable to load the media. Please try again.';
       });
     }
   }
@@ -314,33 +314,41 @@ class _TrailerPageState extends State<TrailerPage> with WidgetsBindingObserver {
       backgroundColor: Colors.black,
       body: widget.showBackButton
           ? Stack(
+              // Every child is positioned, so the Stack takes the full body
+              // size. (With the Back button as the only non-positioned
+              // child, the Stack shrank to the button's ~106x56 and the
+              // player was squeezed into it: black page + 56px overflow.)
               children: [
                 Positioned.fill(child: body),
-                SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Material(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      shape: const StadiumBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: _goBack,
-                        child: const Padding(
-                          padding: EdgeInsets.fromLTRB(10, 8, 16, 8),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.arrow_back, color: Colors.white),
-                              SizedBox(width: 6),
-                              Text(
-                                'Back',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 15,
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        shape: const StadiumBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: _goBack,
+                          child: const Padding(
+                            padding: EdgeInsets.fromLTRB(10, 8, 16, 8),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.arrow_back, color: Colors.white),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Back',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

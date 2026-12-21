@@ -4,6 +4,19 @@ abstract final class ContentTypeValue {
   static const series = 'SERIES';
   static const miniSeries = 'MINI_SERIES';
 
+  /// The All Content tab of the content listing pages.
+  static const all = 'ALL';
+
+  /// The `type` the content listing API (content/filter-advanced) receives
+  /// for a listing tab: `ALL` for All Content, `movie` for Movies; every
+  /// other type exactly as before (upper case, e.g. SHORT_FILM, SERIES).
+  static String listingQueryValue(String type) {
+    final key = normalize(type);
+    if (key.isEmpty || key == all) return 'ALL';
+    if (key == movie) return 'movie';
+    return type.toUpperCase();
+  }
+
   static const supported = <String>[
     movie,
     shortFilm,

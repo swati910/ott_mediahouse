@@ -316,7 +316,9 @@ class SignUpProvider extends ChangeNotifier {
     if (result == null || result.files.isEmpty) return null;
     final picked = result.files.single;
     final Uint8List? bytes = picked.bytes ??
-        (picked.path != null ? await io.File(picked.path!).readAsBytes() : null);
+        (picked.path != null
+            ? await io.File(picked.path!).readAsBytes()
+            : null);
     if (bytes == null) return 'Unable to read the selected file.';
 
     final validation = validateUpload(
@@ -459,10 +461,10 @@ class SignUpProvider extends ChangeNotifier {
       onProgress(sent, total);
       return data;
     });
-    final request =
-        http.MultipartRequest('POST', Uri.parse(ApiConstant.uploadImg))
-          ..files.add(http.MultipartFile('file', stream, total,
-              filename: file.fileName));
+    final request = http.MultipartRequest(
+        'POST', Uri.parse(ApiConstant.uploadImg))
+      ..files.add(
+          http.MultipartFile('file', stream, total, filename: file.fileName));
     final response = await request.send();
     return (response.statusCode, await response.stream.bytesToString());
   }

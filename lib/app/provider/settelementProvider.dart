@@ -111,14 +111,14 @@ class SettelementProvider extends ChangeNotifier {
             .map((item) => item.settlementId)
             .whereType<String>()
             .toSet();
-        _settlements.clear();
+        // Append to the pages already shown (the list may be const, so it
+        // is never modified in place).
         _settlements = [
           ..._settlements,
           ...data.content.where((item) =>
               item.settlementId == null || seen.add(item.settlementId!)),
         ];
       } else {
-        _settlements.clear();
         _settlements = data.content;
       }
       _page = data.number;

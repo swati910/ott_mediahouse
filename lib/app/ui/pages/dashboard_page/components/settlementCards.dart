@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:media_house/app/core/utils/currency_formatter.dart' as app_currency;
+import 'package:media_house/app/core/utils/currency_formatter.dart'
+    as app_currency;
 import 'package:media_house/app/provider/settelementProvider.dart';
 import 'package:media_house/app/provider/themeProvider.dart';
 import 'package:media_house/data/models/response/media_house_settlement.dart';
@@ -263,11 +264,9 @@ String formatPeriod(MediaHouseSettlement item) {
   return '${formatSettlementDate(item.periodStartDate)} - ${formatSettlementDate(item.periodEndDate)}';
 }
 
-String formatCurrency(dynamic value) =>
-    app_currency.formatCurrency(value);
+String formatCurrency(dynamic value) => app_currency.formatCurrency(value);
 
-String formatPercentage(dynamic value) =>
-    app_currency.formatPercentage(value);
+String formatPercentage(dynamic value) => app_currency.formatPercentage(value);
 
 void openSettlementReport(BuildContext context, MediaHouseSettlement item) {
   final reference = item.batchReference;
@@ -317,8 +316,7 @@ void showSettlementDetails(BuildContext context, MediaHouseSettlement item) {
     MapEntry('Final payable amount', formatCurrency(item.finalPayableAmount)),
     if (item.walletCredited) ...[
       const MapEntry('Wallet status', 'Credited to Wallet'),
-      MapEntry(
-          'Wallet transaction', item.walletTransactionReference ?? 'N/A'),
+      MapEntry('Wallet transaction', item.walletTransactionReference ?? 'N/A'),
       MapEntry('Credited amount', formatCurrency(item.walletCreditedAmount)),
       MapEntry('Credited date',
           formatSettlementDate(item.walletCreditedAt, includeTime: true)),

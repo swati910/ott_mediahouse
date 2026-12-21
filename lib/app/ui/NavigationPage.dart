@@ -7,6 +7,7 @@ import 'package:media_house/app/ui/pages/dashboard_page/dashboardpage.dart';
 import 'package:media_house/app/ui/pages/document_page/documentpage.dart';
 import 'package:media_house/app/ui/pages/notification_page/notifications_screen.dart';
 import 'package:media_house/app/ui/pages/released_content_page/released_content.dart';
+import 'package:media_house/app/ui/pages/revenue_management_page/revenue_management_page.dart';
 import 'package:media_house/app/ui/pages/allContent_page/allContent.dart';
 import 'package:media_house/app/ui/pages/profile%20page/ProfilePage.dart';
 import 'package:media_house/app/ui/pages/settings_page/settings_page.dart';
@@ -35,6 +36,7 @@ class _NavigationPageState extends State<NavigationPage> {
     /*   PageData(title: 'Shorts', page: ShortsPage()),
     PageData(title: 'Series', page: SeriesPage()), */
     PageData(title: 'Analytics', page: AnalyticsPage()),
+    PageData(title: 'Revenue Management', page: RevenueManagementPage()),
     PageData(title: 'Documents', page: DocumentsPage()),
     PageData(title: 'Settlement', page: SettlementPage()),
     PageData(title: 'Wallet', page: WalletPage()),
@@ -50,6 +52,7 @@ class _NavigationPageState extends State<NavigationPage> {
     /*  Icons.play_circle_fill_sharp,
     Icons.play_circle_fill_sharp, */
     Icons.bar_chart_sharp,
+    Icons.table_chart_outlined,
     Icons.document_scanner_outlined,
     Icons.transform_sharp,
     Icons.account_balance_wallet_outlined,
@@ -125,10 +128,14 @@ class _NavigationPageState extends State<NavigationPage> {
         body: Row(
           children: [
             if (ResponsiveWidget.isDesktop(context))
-              Container(
-                width: 250,
+              // Material (not a coloured Container) so the menu items'
+              // hover/selection ink is visible.
+              Material(
                 color: selectedThemeData.cardColor,
-                child: _buildDrawerContent(context),
+                child: SizedBox(
+                  width: 250,
+                  child: _buildDrawerContent(context),
+                ),
               ),
             Expanded(child: _pages[_selectedIndex].page),
           ],
@@ -138,6 +145,7 @@ class _NavigationPageState extends State<NavigationPage> {
   }
 
   Future<void> _handleBackNavigation() async {
+    if (!mounted) return;
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.of(context).pop();
       return;
@@ -150,11 +158,21 @@ class _NavigationPageState extends State<NavigationPage> {
       return;
     }
 
+    // Root of the signed-in app: confirm before leaving. Only one dialog
+    // at a time; the session is kept either way (no logout).
+    if (_exitDialogOpen) return;
+    _exitDialogOpen = true;
     final shouldExit = await _showExitAppDialog();
+    _exitDialogOpen = false;
     if (shouldExit == true) {
+      // Android closes the app; on web the browser leaves the portal
+      // (tabs cannot be closed by a page); iOS does not allow apps to
+      // close themselves, so this is a no-op there.
       SystemNavigator.pop();
     }
   }
+
+  bool _exitDialogOpen = false;
 
   void _selectPageByTitle(String title) {
     final index = _pages.indexWhere((page) => page.title == title);
@@ -174,15 +192,16 @@ class _NavigationPageState extends State<NavigationPage> {
         return AlertDialog(
           backgroundColor: selectedThemeData.cardColor,
           title: Text(
-            'Close app?',
+            'Exit Application',
             style: TextStyle(color: selectedThemeData.canvasColor),
           ),
           content: Text(
-            'Do you want to close the app?',
+            'Are you sure you want to exit the application?',
             style: TextStyle(color: selectedThemeData.canvasColor),
           ),
           actions: [
             TextButton(
+              key: const Key('exitCancel'),
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: Text(
                 'Cancel',
@@ -190,18 +209,71 @@ class _NavigationPageState extends State<NavigationPage> {
               ),
             ),
             ElevatedButton(
+              key: const Key('exitConfirm'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: selectedThemeData.primaryColor,
               ),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text(
-                'Close',
+                'Exit',
                 style: TextStyle(color: Colors.white),
               ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildNavGroup(String group, ThemeData theme) {
+    final indices = [
+      for (var i = 0; i < _pages.length; i++)
+        if (_pages[i].group == group) i,
+    ];
+    final groupSelected = indices.contains(_selectedIndex);
+    final groupColor =
+        groupSelected ? theme.primaryColor : theme.canvasColor;
+    return Theme(
+      data: theme.copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        key: PageStorageKey<String>('navGroup:$group'),
+        initiallyExpanded: groupSelected,
+        leading: Icon(Icons.currency_rupee, color: groupColor),
+        title: Text(group, style: TextStyle(color: groupColor)),
+        iconColor: theme.primaryColor,
+        collapsedIconColor: theme.canvasColor,
+        textColor: theme.primaryColor,
+        collapsedTextColor: theme.canvasColor,
+        childrenPadding: const EdgeInsets.only(left: 16),
+        children: [
+          for (final index in indices)
+            ListTile(
+              leading: Icon(
+                _icons[index],
+                color: _selectedIndex == index
+                    ? theme.primaryColor
+                    : theme.canvasColor,
+              ),
+              title: Text(
+                _pages[index].title,
+                style: TextStyle(
+                  color: _selectedIndex == index
+                      ? theme.primaryColor
+                      : theme.canvasColor,
+                ),
+              ),
+              selected: _selectedIndex == index,
+              onTap: () {
+                setState(() {
+                  _selectedIndex = index;
+                });
+                if (!ResponsiveWidget.isDesktop(context)) {
+                  Navigator.pop(context); // Close drawer on mobile/tablet
+                }
+              },
+            ),
+        ],
+      ),
     );
   }
 
@@ -265,6 +337,14 @@ class _NavigationPageState extends State<NavigationPage> {
             padding: EdgeInsets.zero,
             itemCount: _pages.length,
             itemBuilder: (context, index) {
+              final group = _pages[index].group;
+              if (group != null) {
+                // Grouped pages render once, as an expandable section at
+                // the position of the group's first page.
+                final first = _pages.indexWhere((p) => p.group == group);
+                if (first != index) return const SizedBox.shrink();
+                return _buildNavGroup(group, selectedThemeData);
+              }
               return ListTile(
                 leading: Icon(
                   _icons[index],
@@ -302,5 +382,8 @@ class PageData {
   final String title;
   final Widget page;
 
-  const PageData({required this.title, required this.page});
+  /// Optional sidebar group (rendered as an expandable section).
+  final String? group;
+
+  const PageData({required this.title, required this.page, this.group});
 }

@@ -12,18 +12,18 @@ class TopRatedMovie {
   });
 
   factory TopRatedMovie.fromJson(Map<String, dynamic> json) => TopRatedMovie(
-    message: json["message"],
-    data: json["data"] == null ? null : Data.fromJson(json["data"]),
-    statusCode: json["statusCode"],
-    success: json["success"],
-  );
+        message: json["message"],
+        data: json["data"] == null ? null : Data.fromJson(json["data"]),
+        statusCode: json["statusCode"],
+        success: json["success"],
+      );
 
   Map<String, dynamic> toJson() => {
-    "message": message,
-    "data": data?.toJson(),
-    "statusCode": statusCode,
-    "success": success,
-  };
+        "message": message,
+        "data": data?.toJson(),
+        "statusCode": statusCode,
+        "success": success,
+      };
 }
 
 class Data {
@@ -34,12 +34,17 @@ class Data {
   });
 
   factory Data.fromJson(Map<String, dynamic> json) => Data(
-    contentWithRatings: json["contentWithRatings"] == null ? [] : List<ContentWithRating>.from(json["contentWithRatings"]!.map((x) => ContentWithRating.fromJson(x))),
-  );
+        contentWithRatings: json["contentWithRatings"] == null
+            ? []
+            : List<ContentWithRating>.from(json["contentWithRatings"]!
+                .map((x) => ContentWithRating.fromJson(x))),
+      );
 
   Map<String, dynamic> toJson() => {
-    "contentWithRatings": contentWithRatings == null ? [] : List<dynamic>.from(contentWithRatings!.map((x) => x.toJson())),
-  };
+        "contentWithRatings": contentWithRatings == null
+            ? []
+            : List<dynamic>.from(contentWithRatings!.map((x) => x.toJson())),
+      };
 }
 
 class ContentWithRating {
@@ -51,13 +56,14 @@ class ContentWithRating {
     this.name,
   });
 
-  factory ContentWithRating.fromJson(Map<String, dynamic> json) => ContentWithRating(
-    avgRating: json["avgRating"]??0.0,
-    name: json["Name"],
-  );
+  factory ContentWithRating.fromJson(Map<String, dynamic> json) =>
+      ContentWithRating(
+        avgRating: json["avgRating"] ?? 0.0,
+        name: json["Name"],
+      );
 
   Map<String, dynamic> toJson() => {
-    "avgRating": avgRating,
-    "Name": name,
-  };
+        "avgRating": avgRating,
+        "Name": name,
+      };
 }

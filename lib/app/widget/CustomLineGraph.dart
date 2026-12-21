@@ -112,11 +112,14 @@ class _CustomLineGraphState extends State<CustomLineGraph> {
         startDate = picked.start;
         endDate = picked.end;
       });
-      await _fetchGraphData(3, startDate!, endDate!);
-      if (!mounted) return;
-      setState(() {
-        _isFilterRangeLoading = false;
-      });
+      // Re-enable the range buttons even when the request fails.
+      try {
+        await _fetchGraphData(3, startDate!, endDate!);
+      } catch (e) {
+        debugPrint('Graph load failed: $e');
+      } finally {
+        if (mounted) setState(() => _isFilterRangeLoading = false);
+      }
     }
   }
 
@@ -143,13 +146,15 @@ class _CustomLineGraphState extends State<CustomLineGraph> {
       selectedDateRange = DateTimeRange(start: startDate!, end: endDate!);
     });
 
-    await _fetchGraphData(
-        selectedTimeRange, calculatedStartDate, calculatedEndDate);
-    if (!mounted) return;
-
-    setState(() {
-      _isFilterRangeLoading = false;
-    });
+    // Re-enable the range buttons even when the request fails.
+    try {
+      await _fetchGraphData(
+          selectedTimeRange, calculatedStartDate, calculatedEndDate);
+    } catch (e) {
+      debugPrint('Graph load failed: $e');
+    } finally {
+      if (mounted) setState(() => _isFilterRangeLoading = false);
+    }
   }
 
   Future<void> _fetchGraphData(
@@ -845,6 +850,7 @@ class _CustomLineGraphState extends State<CustomLineGraph> {
                           const Spacer(),
                           IconButton(
                             onPressed: () => Navigator.pop(dialogContext),
+                            color: theme.canvasColor,
                             icon: const Icon(Icons.close),
                           ),
                         ],

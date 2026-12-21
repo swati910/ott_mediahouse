@@ -74,7 +74,8 @@ class VideoProvider extends ChangeNotifier {
   int _statusTotalPages = 0;
   int? _statusMediaHouseIdForPagination;
   String _statusValueForPagination = "ALL";
-  String _statusTypeForPagination = "MOVIE";
+  // Content listing pages open on All Content (type=ALL).
+  String _statusTypeForPagination = ContentTypeValue.all;
   String _statusKeywordForPagination = "";
   String? _statusStartDateForPagination;
   String? _statusEndDateForPagination;
@@ -83,7 +84,7 @@ class VideoProvider extends ChangeNotifier {
   int _releasedCurrentPage = 0;
   int _releasedTotalPages = 0;
   int? _releasedMediaHouseId;
-  String _releasedTypeForPagination = "MOVIE";
+  String _releasedTypeForPagination = ContentTypeValue.all;
   String _releasedKeywordForPagination = "";
   String? _releasedStartDateForPagination;
   String? _releasedEndDateForPagination;
@@ -156,13 +157,16 @@ class VideoProvider extends ChangeNotifier {
   MultipartProgressInfo? trailerUploadProgressInfo;
 
   S3MultipartUploadTask? get activePrimaryUploadTask => primaryUploadTask;
-  MultipartProgressInfo? get activePrimaryProgressInfo => primaryUploadProgressInfo;
+  MultipartProgressInfo? get activePrimaryProgressInfo =>
+      primaryUploadProgressInfo;
 
   S3MultipartUploadTask? get activeTeaserUploadTask => teaserUploadTask;
-  MultipartProgressInfo? get activeTeaserProgressInfo => teaserUploadProgressInfo;
+  MultipartProgressInfo? get activeTeaserProgressInfo =>
+      teaserUploadProgressInfo;
 
   S3MultipartUploadTask? get activeTrailerUploadTask => trailerUploadTask;
-  MultipartProgressInfo? get activeTrailerProgressInfo => trailerUploadProgressInfo;
+  MultipartProgressInfo? get activeTrailerProgressInfo =>
+      trailerUploadProgressInfo;
 
   /// Incremented whenever the form is reset ([disposeData]). Multipart upload
   /// callbacks capture the generation they were started in and drop their
@@ -227,6 +231,15 @@ class VideoProvider extends ChangeNotifier {
   final Map<String, S3MultipartUploadTask> _variantUploadTasks = {};
   final Map<String, MultipartProgressInfo> _variantUploadProgressInfo = {};
   final Map<String, html.File> _variantSelectedFiles = {};
+
+  /// File name of the last upload that completed for each tile
+  /// (`language::field`) in this form session.
+  final Map<String, String> _variantCompletedFileNames = {};
+
+  /// Name of the file most recently uploaded (and completed) for
+  /// [language]/[field] in this form session; null when none was.
+  String? variantUploadedFileName(String language, String field) =>
+      _variantCompletedFileNames[_movieVariantKey(language, field)];
   final Map<String, String> _variantUploadErrors = {};
 
   MultipartProgressInfo? variantUploadProgressInfo(
@@ -282,8 +295,7 @@ class VideoProvider extends ChangeNotifier {
         _ => primaryUploadTask,
       };
 
-  TextEditingController _sharedControllerForKind(String kind) =>
-      switch (kind) {
+  TextEditingController _sharedControllerForKind(String kind) => switch (kind) {
         'teaser' => teaserUrlController,
         'trailer' => trailerUrlController,
         _ => movieUrlController,
@@ -412,6 +424,9 @@ class VideoProvider extends ChangeNotifier {
             _movieVariantUploading[variantKey] = false;
             _movieVariantUploadProgress[variantKey] = 1.0;
             _variantUploadErrors.remove(variantKey);
+            if (_resolveMultipartFinalUrl(task, info).isNotEmpty) {
+              _variantCompletedFileNames[variantKey] = file.name;
+            }
           }
         }
         notifyListeners();
@@ -497,10 +512,16 @@ class VideoProvider extends ChangeNotifier {
   }) async {
     final key = _movieVariantKey(language, field);
     final task = _variantUploadTasks[key];
+    final wasCompleted = task?.state == MultipartUploadState.completed;
     final success = task == null ? true : await task.abort();
     if (success) {
       _detachVariantUpload(language, field);
-      movieVariantController(language, field).clear();
+      // An unfinished upload never wrote this field (the URL is applied only
+      // on completion), so in Edit Content it still holds the saved file:
+      // cancelling a replacement must keep that file, not clear it.
+      if (!_isEditMode || wasCompleted) {
+        movieVariantController(language, field).clear();
+      }
     }
     notifyListeners();
     if (context != null && context.mounted) {
@@ -546,9 +567,9 @@ class VideoProvider extends ChangeNotifier {
   bool get _hasUnfinishedVariantUploads =>
       _variantUploadTasks.values.any(_isUnfinishedTask);
 
-  bool get _hasActiveVariantUploads => _variantUploadTasks.values.any(
-      (t) => _isActiveUploadState(t.state) ||
-          t.state == MultipartUploadState.aborting);
+  bool get _hasActiveVariantUploads => _variantUploadTasks.values.any((t) =>
+      _isActiveUploadState(t.state) ||
+      t.state == MultipartUploadState.aborting);
 
   void pausePrimaryMultipartUpload() {
     primaryUploadTask?.pause();
@@ -589,20 +610,25 @@ class VideoProvider extends ChangeNotifier {
       }
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Upload cancelled successfully.", isSuccess: true);
+        CustomToast.show(context, "Upload cancelled successfully.",
+            isSuccess: true);
       }
     } else {
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Unable to cancel the upload. Please try again.", isSuccess: false);
+        CustomToast.show(
+            context, "Unable to cancel the upload. Please try again.",
+            isSuccess: false);
       }
     }
     return success;
   }
 
   void pauseTeaserMultipartUpload() => teaserUploadTask?.pause();
-  Future<void> resumeTeaserMultipartUpload() async => teaserUploadTask?.startOrResume();
-  Future<void> retryTeaserMultipartUpload() async => teaserUploadTask?.startOrResume();
+  Future<void> resumeTeaserMultipartUpload() async =>
+      teaserUploadTask?.startOrResume();
+  Future<void> retryTeaserMultipartUpload() async =>
+      teaserUploadTask?.startOrResume();
   Future<bool> abortTeaserMultipartUpload({BuildContext? context}) async {
     final task = teaserUploadTask;
     bool success = true;
@@ -621,20 +647,25 @@ class VideoProvider extends ChangeNotifier {
       }
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Upload cancelled successfully.", isSuccess: true);
+        CustomToast.show(context, "Upload cancelled successfully.",
+            isSuccess: true);
       }
     } else {
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Unable to cancel the upload. Please try again.", isSuccess: false);
+        CustomToast.show(
+            context, "Unable to cancel the upload. Please try again.",
+            isSuccess: false);
       }
     }
     return success;
   }
 
   void pauseTrailerMultipartUpload() => trailerUploadTask?.pause();
-  Future<void> resumeTrailerMultipartUpload() async => trailerUploadTask?.startOrResume();
-  Future<void> retryTrailerMultipartUpload() async => trailerUploadTask?.startOrResume();
+  Future<void> resumeTrailerMultipartUpload() async =>
+      trailerUploadTask?.startOrResume();
+  Future<void> retryTrailerMultipartUpload() async =>
+      trailerUploadTask?.startOrResume();
 
   bool get hasUnsavedChanges {
     if (titleController.text.trim().isNotEmpty) return true;
@@ -669,11 +700,13 @@ class VideoProvider extends ChangeNotifier {
 
     final mId = mediaHouse?.id ?? 0;
     final uId = user?.id?.toString() ?? user?.emailId ?? '';
-    
-    final resolvedContentId = editContentId ?? int.tryParse(_activeContentId ?? '');
-    final resolvedFormType = (resolvedContentId != null && resolvedContentId > 0)
-        ? 'editMovie'
-        : formType;
+
+    final resolvedContentId =
+        editContentId ?? int.tryParse(_activeContentId ?? '');
+    final resolvedFormType =
+        (resolvedContentId != null && resolvedContentId > 0)
+            ? 'editMovie'
+            : formType;
 
     final dId = _activeDraftId ??
         MovieDraft.generateDraftId(
@@ -707,10 +740,8 @@ class VideoProvider extends ChangeNotifier {
           : 'MOVIE',
       selectedGenres: List<String>.from(selectedGeners),
       selectedLanguages: langList,
-      castList:
-          _pendingCasts.map((c) => Map<String, dynamic>.from(c)).toList(),
-      crewList:
-          _pendingCrews.map((c) => Map<String, dynamic>.from(c)).toList(),
+      castList: _pendingCasts.map((c) => Map<String, dynamic>.from(c)).toList(),
+      crewList: _pendingCrews.map((c) => Map<String, dynamic>.from(c)).toList(),
       directorList: List<String>.from(directorList),
       director: directorController.text.trim().isNotEmpty
           ? directorController.text.trim()
@@ -722,8 +753,7 @@ class VideoProvider extends ChangeNotifier {
       rentalDuration: rentalDurationController.text.trim().isNotEmpty
           ? rentalDurationController.text.trim()
           : rentlDurationController.text.trim(),
-      numberOfAttempt:
-          int.tryParse(numberOfAttemptController.text.trim()) ?? 0,
+      numberOfAttempt: int.tryParse(numberOfAttemptController.text.trim()) ?? 0,
       fullAttempt: int.tryParse(fullAttemptController.text.trim()) ?? 0,
       sensorCertificate: censorCertificateController.text.trim(),
       isFeatured: isFeatured,
@@ -738,9 +768,10 @@ class VideoProvider extends ChangeNotifier {
       registrationValidity: registrationValidityController.text.trim(),
       registrationPaymentMethod:
           registrationPaymentMethodController.text.trim(),
-      agreementDocumentUrl: agreementDocumentUrlController.text.trim().isNotEmpty
-          ? agreementDocumentUrlController.text.trim()
-          : agreementDocumentUrl,
+      agreementDocumentUrl:
+          agreementDocumentUrlController.text.trim().isNotEmpty
+              ? agreementDocumentUrlController.text.trim()
+              : agreementDocumentUrl,
       agreementSignedDate: agreementSignedDateController.text.trim(),
       currentStep: currentStep,
       lastModified: DateTime.now(),
@@ -858,7 +889,8 @@ class VideoProvider extends ChangeNotifier {
     if (draft.castDraftRole != null && draft.castDraftRole!.isNotEmpty) {
       castRoleController.text = draft.castDraftRole!;
     }
-    if (draft.castDraftDescription != null && draft.castDraftDescription!.isNotEmpty) {
+    if (draft.castDraftDescription != null &&
+        draft.castDraftDescription!.isNotEmpty) {
       castDescriptionController.text = draft.castDraftDescription!;
     }
     if (draft.castDraftImage != null && draft.castDraftImage!.isNotEmpty) {
@@ -878,22 +910,20 @@ class VideoProvider extends ChangeNotifier {
     _selectedGeners = List<String>.from(draft.selectedGenres);
 
     // Languages
-    _selectedLanguages = draft.selectedLanguages
-        .map((m) => LanguageList.fromJson(m))
-        .toList();
+    _selectedLanguages =
+        draft.selectedLanguages.map((m) => LanguageList.fromJson(m)).toList();
 
     // Cast & Crew
     _pendingCasts.clear();
-    _pendingCasts.addAll(draft.castList.map((m) =>
-        m.map((k, v) => MapEntry(k.toString(), (v ?? '').toString()))));
+    _pendingCasts.addAll(draft.castList.map(
+        (m) => m.map((k, v) => MapEntry(k.toString(), (v ?? '').toString()))));
     _pendingCrews.clear();
-    _pendingCrews.addAll(draft.crewList.map((m) =>
-        m.map((k, v) => MapEntry(k.toString(), (v ?? '').toString()))));
+    _pendingCrews.addAll(draft.crewList.map(
+        (m) => m.map((k, v) => MapEntry(k.toString(), (v ?? '').toString()))));
     _directorList = List<String>.from(draft.directorList);
 
     // Variants
-    _isEditMode = draft.formType == 'editMovie' &&
-        (draft.contentId ?? 0) > 0;
+    _isEditMode = draft.formType == 'editMovie' && (draft.contentId ?? 0) > 0;
     draft.languageVariants.forEach((lang, fields) {
       fields.forEach((k, v) {
         if (k == _draftContentIdKey) {
@@ -1011,6 +1041,7 @@ class VideoProvider extends ChangeNotifier {
     notifyListeners();
     return success;
   }
+
   Future<bool> abortTrailerMultipartUpload({BuildContext? context}) async {
     final task = trailerUploadTask;
     bool success = true;
@@ -1029,12 +1060,15 @@ class VideoProvider extends ChangeNotifier {
       }
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Upload cancelled successfully.", isSuccess: true);
+        CustomToast.show(context, "Upload cancelled successfully.",
+            isSuccess: true);
       }
     } else {
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Unable to cancel the upload. Please try again.", isSuccess: false);
+        CustomToast.show(
+            context, "Unable to cancel the upload. Please try again.",
+            isSuccess: false);
       }
     }
     return success;
@@ -1043,19 +1077,22 @@ class VideoProvider extends ChangeNotifier {
   Future<bool> abortAllActiveMultipartUploads({BuildContext? context}) async {
     final futures = <Future<bool>>[];
     if (primaryUploadTask != null &&
-        !_variantUploadTasks.values.any((t) => identical(t, primaryUploadTask)) &&
+        !_variantUploadTasks.values
+            .any((t) => identical(t, primaryUploadTask)) &&
         primaryUploadTask!.state != MultipartUploadState.completed &&
         primaryUploadTask!.state != MultipartUploadState.aborted) {
       futures.add(abortPrimaryMultipartUpload());
     }
     if (teaserUploadTask != null &&
-        !_variantUploadTasks.values.any((t) => identical(t, teaserUploadTask)) &&
+        !_variantUploadTasks.values
+            .any((t) => identical(t, teaserUploadTask)) &&
         teaserUploadTask!.state != MultipartUploadState.completed &&
         teaserUploadTask!.state != MultipartUploadState.aborted) {
       futures.add(abortTeaserMultipartUpload());
     }
     if (trailerUploadTask != null &&
-        !_variantUploadTasks.values.any((t) => identical(t, trailerUploadTask)) &&
+        !_variantUploadTasks.values
+            .any((t) => identical(t, trailerUploadTask)) &&
         trailerUploadTask!.state != MultipartUploadState.completed &&
         trailerUploadTask!.state != MultipartUploadState.aborted) {
       futures.add(abortTrailerMultipartUpload());
@@ -1071,9 +1108,12 @@ class VideoProvider extends ChangeNotifier {
     final allSucceeded = !results.contains(false);
     if (context != null && context.mounted) {
       if (allSucceeded) {
-        CustomToast.show(context, "Upload cancelled successfully.", isSuccess: true);
+        CustomToast.show(context, "Upload cancelled successfully.",
+            isSuccess: true);
       } else {
-        CustomToast.show(context, "Unable to cancel the upload. Please try again.", isSuccess: false);
+        CustomToast.show(
+            context, "Unable to cancel the upload. Please try again.",
+            isSuccess: false);
       }
     }
     return allSucceeded;
@@ -1114,7 +1154,7 @@ class VideoProvider extends ChangeNotifier {
       (trailerUploadTask != null &&
           trailerUploadTask!.state != MultipartUploadState.completed &&
           trailerUploadTask!.state != MultipartUploadState.aborted);
-  
+
   final TextEditingController typeController = TextEditingController();
   final TextEditingController runTimeController = TextEditingController();
   final TextEditingController numberOfAttemptController =
@@ -1154,6 +1194,28 @@ class VideoProvider extends ChangeNotifier {
   final TextEditingController agreementSignedDateController =
       TextEditingController();
   final List<Map<String, String>> _pendingCasts = [];
+
+  /// Keys of pending cast/crew entries that are bookkeeping, not form data.
+  static const castMemberIdKey = 'castId';
+  static const castMemberCrewKey = 'isCrew';
+
+  /// Marks a name-only placeholder seeded from the content's `castList` /
+  /// `directorList`; it mirrors data saved with the content itself and is
+  /// never written to the cast API.
+  static const castMemberLegacyKey = '_legacy';
+
+  /// Cast/crew records loaded from the backend for [_castRecordsContentId],
+  /// by castId. Saving Edit compares against this to update/delete records
+  /// instead of re-inserting them.
+  final Map<int, Map<String, String>> _loadedCastRecords = {};
+  int? _castRecordsContentId;
+
+  /// Index of the pending cast/crew entry currently loaded into the form for
+  /// editing; Add then replaces that entry (keeping its castId).
+  int? _editingCastIndex;
+  int? _editingCrewIndex;
+  bool get isEditingCast => _editingCastIndex != null;
+  bool get isEditingCrew => _editingCrewIndex != null;
   List<Map<String, String>> get pendingCasts =>
       List.unmodifiable(_pendingCasts);
   final List<Map<String, String>> _pendingCrews = [];
@@ -2033,7 +2095,9 @@ class VideoProvider extends ChangeNotifier {
   Future<void> fetchMoviesByStatusAndMediaHouseId(
     String status,
     int mediaHouseId, {
-    String type = "MOVIE",
+    // Null = the type of the list currently shown (All Content until a tab
+    // is chosen), so a reload after upload/edit keeps the selected tab.
+    String? type,
     String? searchKeyword,
     String? startDate,
     String? endDate,
@@ -2042,7 +2106,9 @@ class VideoProvider extends ChangeNotifier {
   }) async {
     final normalizedStatus = status.toUpperCase();
     final normalizedKeyword = (searchKeyword ?? "").trim();
-    final normalizedType = type.toUpperCase();
+    // all / movie for those tabs; other types unchanged (upper case).
+    final normalizedType = ContentTypeValue.listingQueryValue(
+        type ?? _statusTypeForPagination);
     final effectiveStartDate = startDate?.trim();
     final effectiveEndDate = endDate?.trim();
 
@@ -2158,14 +2224,16 @@ class VideoProvider extends ChangeNotifier {
   // Fetch released movies by Production house with pagination.
   Future<void> fetchReleasedMoviesByMediaHouseId(
     int mediaHouseId, {
-    String type = "MOVIE",
+    String? type,
     String? searchKeyword,
     String? startDate,
     String? endDate,
     int page = 0,
     bool loadMore = false,
   }) async {
-    final normalizedType = type.toUpperCase();
+    // all / movie for those tabs; other types unchanged (upper case).
+    final normalizedType = ContentTypeValue.listingQueryValue(
+        type ?? _releasedTypeForPagination);
     final normalizedKeyword = (searchKeyword ?? "").trim();
     final effectiveStartDate =
         startDate ?? _formatDateOnly(DateTime(DateTime.now().year, 1, 1));
@@ -2768,6 +2836,22 @@ class VideoProvider extends ChangeNotifier {
     };
   }
 
+  /// Merges an edited form entry into the pending entry it came from:
+  /// keeps the stored record's identity (castId, crew flag, season/short)
+  /// and any field the form does not edit (e.g. a cast member's role).
+  static Map<String, String> _mergeEdited(
+    Map<String, String> original,
+    Map<String, String> edited, {
+    Set<String> keepFromOriginal = const {},
+  }) {
+    final merged = Map<String, String>.from(original)
+      ..remove(castMemberLegacyKey);
+    edited.forEach((k, v) {
+      if (!keepFromOriginal.contains(k)) merged[k] = v;
+    });
+    return merged;
+  }
+
   bool addCurrentCastToQueue(context) {
     final cast = _buildCastFromControllers();
     if ((cast["name"] ?? "").isEmpty) {
@@ -2779,17 +2863,139 @@ class VideoProvider extends ChangeNotifier {
       return false;
     }
 
-    _pendingCasts.add(cast);
+    final editing = _editingCastIndex;
+    final isUpdate = editing != null && editing < _pendingCasts.length;
+    if (isUpdate) {
+      // The cast form has no role field: keep the stored role.
+      _pendingCasts[editing] = _mergeEdited(_pendingCasts[editing], cast,
+          keepFromOriginal: const {'role'});
+    } else {
+      _pendingCasts.add(cast);
+    }
     clearCastDraft(notify: false);
     notifyListeners();
-    CustomToast.show(context, "Cast added to queue", isSuccess: true);
+    CustomToast.show(context, isUpdate ? "Cast updated" : "Cast added to queue",
+        isSuccess: true);
     return true;
+  }
+
+  /// Loads pending cast [index] into the form; Add then updates it.
+  void startEditingPendingCastAt(int index) {
+    if (index < 0 || index >= _pendingCasts.length) return;
+    final cast = _pendingCasts[index];
+    castNameController.text = cast["name"] ?? "";
+    castDescriptionController.text = cast["description"] ?? "";
+    castImageController.text = cast["image"] ?? "";
+    castImageUploadProgress =
+        castImageController.text.trim().isEmpty ? 0.0 : 1.0;
+    _editingCastIndex = index;
+    notifyListeners();
   }
 
   void removePendingCastAt(int index) {
     if (index < 0 || index >= _pendingCasts.length) return;
     _pendingCasts.removeAt(index);
+    final editing = _editingCastIndex;
+    if (editing != null) {
+      if (editing == index) {
+        clearCastDraft(notify: false);
+      } else if (editing > index) {
+        _editingCastIndex = editing - 1;
+      }
+    }
     notifyListeners();
+  }
+
+  // ------------------------------------------------ stored cast/crew records
+
+  /// Index of the stored cast/crew record [castId] in the pending lists
+  /// (`crew` tells which list it is in), or null.
+  ({bool crew, int index})? _pendingIndexOf(int castId) {
+    final id = '$castId';
+    final cast = _pendingCasts.indexWhere((m) => m[castMemberIdKey] == id);
+    if (cast >= 0) return (crew: false, index: cast);
+    final crew = _pendingCrews.indexWhere((m) => m[castMemberIdKey] == id);
+    if (crew >= 0) return (crew: true, index: crew);
+    return null;
+  }
+
+  /// Applies a cast/crew record just saved with `PUT /api/Cast/Update` to
+  /// the Edit Content lists (and the loaded snapshot, so Save Changes does
+  /// not send it again) without reloading: unsaved entries and form data
+  /// stay as they are.
+  void applySavedCastMember(Map<String, String> saved) {
+    final castId = int.tryParse(saved[castMemberIdKey] ?? '');
+    if (castId == null || castId <= 0) return;
+    const fields = ['name', 'role', 'description', 'image'];
+    final at = _pendingIndexOf(castId);
+    if (at != null) {
+      final list = at.crew ? _pendingCrews : _pendingCasts;
+      final entry = Map<String, String>.from(list[at.index]);
+      for (final f in fields) {
+        if (saved.containsKey(f)) entry[f] = saved[f]!;
+      }
+      list[at.index] = entry;
+    }
+    final loaded = _loadedCastRecords[castId];
+    if (loaded != null) {
+      for (final f in fields) {
+        if (saved.containsKey(f)) loaded[f] = saved[f]!;
+      }
+    }
+    _contentCastList = [
+      for (final m in _contentCastList)
+        int.tryParse('${m["castId"] ?? m["id"] ?? ''}') == castId
+            ? {...m, for (final f in fields) if (saved.containsKey(f)) f: saved[f]}
+            : m
+    ];
+    notifyListeners();
+  }
+
+  /// Deletes the stored cast/crew record [castId] (`DELETE
+  /// /api/deleteCastBy/{castId}`). A cast record belongs to one content
+  /// (it carries that content's ID), so only this content's member is
+  /// removed. On success the record is also removed from the Edit Content
+  /// lists; returns null on success or the error message.
+  Future<String?> deleteCastRecord(int castId) async {
+    if (castId <= 0) return 'This member has no saved record to delete.';
+    try {
+      final res =
+          await ApiHelper().deleteApi(ApiConstant.deleteCastById(castId));
+      String message = '';
+      bool rejected = false;
+      try {
+        final decoded = json.decode(res.body);
+        if (decoded is Map) {
+          message = (decoded["message"] ?? '').toString().trim();
+          rejected =
+              decoded["success"] == false || decoded["isSuccess"] == false;
+        }
+      } catch (_) {}
+      if (res.statusCode < 200 || res.statusCode >= 300 || rejected) {
+        return message.isNotEmpty
+            ? message
+            : 'Failed to delete the cast/crew member (${res.statusCode}).';
+      }
+    } catch (e) {
+      debugPrint('Error deleting cast member: $e');
+      return 'Network error while deleting the cast/crew member.';
+    }
+
+    final at = _pendingIndexOf(castId);
+    if (at != null) {
+      if (at.crew) {
+        removePendingCrewAt(at.index);
+      } else {
+        removePendingCastAt(at.index);
+      }
+    }
+    _loadedCastRecords.remove(castId);
+    _contentCastList = [
+      for (final m in _contentCastList)
+        if (int.tryParse('${m["castId"] ?? m["id"] ?? ''}') != castId) m
+    ];
+    notifyListeners();
+    return null;
   }
 
   void clearCastDraft({bool notify = true}) {
@@ -2799,6 +3005,7 @@ class VideoProvider extends ChangeNotifier {
     castImageController.clear();
     castImageUploadProgress = 0.0;
     _isCastImageUploading = false;
+    _editingCastIndex = null;
     if (notify) notifyListeners();
   }
 
@@ -2825,16 +3032,44 @@ class VideoProvider extends ChangeNotifier {
       );
       return false;
     }
-    _pendingCrews.add(crew);
+    final editing = _editingCrewIndex;
+    final isUpdate = editing != null && editing < _pendingCrews.length;
+    if (isUpdate) {
+      _pendingCrews[editing] = _mergeEdited(_pendingCrews[editing], crew);
+    } else {
+      _pendingCrews.add(crew);
+    }
     clearCrewDraft(notify: false);
     notifyListeners();
-    CustomToast.show(context, "Crew added to queue", isSuccess: true);
+    CustomToast.show(context, isUpdate ? "Crew updated" : "Crew added to queue",
+        isSuccess: true);
     return true;
+  }
+
+  /// Loads pending crew [index] into the form; Add then updates it.
+  void startEditingPendingCrewAt(int index) {
+    if (index < 0 || index >= _pendingCrews.length) return;
+    final crew = _pendingCrews[index];
+    crewNameController.text = crew["name"] ?? "";
+    crewRoleController.text = crew["role"] ?? "";
+    crewImageController.text = crew["image"] ?? "";
+    crewImageUploadProgress =
+        crewImageController.text.trim().isEmpty ? 0.0 : 1.0;
+    _editingCrewIndex = index;
+    notifyListeners();
   }
 
   void removePendingCrewAt(int index) {
     if (index < 0 || index >= _pendingCrews.length) return;
     _pendingCrews.removeAt(index);
+    final editing = _editingCrewIndex;
+    if (editing != null) {
+      if (editing == index) {
+        clearCrewDraft(notify: false);
+      } else if (editing > index) {
+        _editingCrewIndex = editing - 1;
+      }
+    }
     notifyListeners();
   }
 
@@ -2844,6 +3079,7 @@ class VideoProvider extends ChangeNotifier {
     crewImageController.clear();
     crewImageUploadProgress = 0.0;
     _isCrewImageUploading = false;
+    _editingCrewIndex = null;
     if (notify) notifyListeners();
   }
 
@@ -2926,6 +3162,10 @@ class VideoProvider extends ChangeNotifier {
     return saved;
   }
 
+  /// Message of the last failed [updateCastMember] call (null after a
+  /// successful one), shown inside the edit dialog.
+  String? lastCastUpdateError;
+
   Future<bool> updateCastMember(
     BuildContext context, {
     required int castId,
@@ -2953,22 +3193,31 @@ class VideoProvider extends ChangeNotifier {
       final response =
           await apiHelper.putApiWithBody(ApiConstant.updateCast, payload);
 
-      if (response.statusCode != 200 && response.statusCode != 201) {
-        String msg = "Failed to update cast details (${response.statusCode}).";
-        try {
-          final decoded = json.decode(response.body);
-          if (decoded is Map && decoded["message"] != null) {
-            msg = decoded["message"].toString();
-          }
-        } catch (_) {}
+      dynamic decoded;
+      try {
+        decoded = json.decode(response.body);
+      } catch (_) {}
+      final backendMessage = decoded is Map && decoded["message"] != null
+          ? decoded["message"].toString().trim()
+          : '';
+      final rejected = decoded is Map &&
+          (decoded["success"] == false || decoded["isSuccess"] == false);
+      if ((response.statusCode != 200 && response.statusCode != 201) ||
+          rejected) {
+        final msg = backendMessage.isNotEmpty
+            ? backendMessage
+            : "Failed to update cast details (${response.statusCode}).";
+        lastCastUpdateError = msg;
         CustomToast.show(context, msg, isSuccess: false);
         return false;
       }
 
+      lastCastUpdateError = null;
       CustomToast.show(context, "Cast updated successfully", isSuccess: true);
       return true;
     } catch (error) {
       debugPrint("Error updating cast member: $error");
+      lastCastUpdateError = "Network error occurred while updating cast.";
       CustomToast.show(
         context,
         "Network error occurred while updating cast: $error",
@@ -3027,41 +3276,200 @@ class VideoProvider extends ChangeNotifier {
     }
   }
 
-  Future<String?> uploadSingleImageFile(PlatformFile file) async {
-    final url = Uri.parse(ApiConstant.uploadContentImg);
-    try {
-      final request = http.MultipartRequest('POST', url);
-      request.headers.addAll(await AuthService.authHeaders());
+  /// Image formats accepted for cast & crew profile pictures.
+  static const castImageExtensions = ['jpg', 'jpeg', 'png', 'webp'];
 
-      if (kIsWeb) {
-        if (file.bytes == null) return null;
-        request.files.add(http.MultipartFile.fromBytes(
-          'file',
-          file.bytes!,
-          filename: file.name,
-        ));
-      } else {
-        if (file.path == null) return null;
-        request.files.add(await http.MultipartFile.fromPath(
-          'file',
-          file.path!,
-          filename: file.name,
-        ));
-      }
-
-      final response = await request.send();
-      if (response.statusCode == 200) {
-        final body = await response.stream.bytesToString();
-        final res = ContentImageUploadResponse.fromJson(jsonDecode(body));
-        return res.data?.fileUrl;
-      }
-    } catch (e) {
-      debugPrint('Image upload error: $e');
+  /// Returns why [file] cannot be used as a profile image, or null if it
+  /// can. Pure (no I/O).
+  static String? validateCastImage(PlatformFile file) {
+    final name = file.name.toLowerCase();
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 ? '' : name.substring(dot + 1);
+    if (!castImageExtensions.contains(ext)) {
+      return 'Unsupported image format${ext.isEmpty ? '' : ' (.$ext)'}. '
+          'Please choose a JPG, PNG or WEBP image.';
+    }
+    final hasBytes = file.bytes != null && file.bytes!.isNotEmpty;
+    final hasPath = !kIsWeb && (file.path ?? '').isNotEmpty;
+    if (!hasBytes && !hasPath) {
+      return 'The selected image could not be read. Please choose it again.';
     }
     return null;
   }
 
-  Future<bool> saveAllCastsForContent(
+  /// Reads `POST /api/documents/upload` → `{success, message, data: {fileUrl}}`.
+  /// Pure (no I/O) so it can be unit-tested.
+  static CastImageUploadResult parseImageUploadResponse(
+    int statusCode,
+    String body,
+  ) {
+    dynamic decoded;
+    try {
+      decoded = body.trim().isEmpty ? null : jsonDecode(body);
+    } catch (_) {
+      decoded = null;
+    }
+    String? message;
+    if (decoded is Map && decoded['message'] != null) {
+      message = decoded['message'].toString().trim();
+      if (message.isEmpty) message = null;
+    }
+    if (statusCode == 413) {
+      return CastImageUploadResult.failure(
+          'The image is too large for the server. Please choose a smaller '
+          'image.',
+          statusCode: statusCode);
+    }
+    if (statusCode < 200 || statusCode >= 300) {
+      return CastImageUploadResult.failure(
+          'Image upload failed (HTTP $statusCode)'
+          '${message == null ? '' : ': $message'}.',
+          statusCode: statusCode);
+    }
+    if (decoded is Map &&
+        (decoded['success'] == false || decoded['isSuccess'] == false)) {
+      return CastImageUploadResult.failure(
+          message ?? 'The server did not accept the image.',
+          statusCode: statusCode);
+    }
+    String? url;
+    if (decoded is Map) {
+      final data = decoded['data'];
+      if (data is Map) {
+        url = (data['fileUrl'] ?? data['url'])?.toString();
+      } else if (data is String) {
+        url = data;
+      }
+    } else if (decoded is String) {
+      url = decoded;
+    }
+    url = url?.trim();
+    if (url == null || url.isEmpty) {
+      return CastImageUploadResult.failure(
+          'The image was uploaded but the server returned no image URL.',
+          statusCode: statusCode);
+    }
+    return CastImageUploadResult.success(url);
+  }
+
+  /// Uploads a cast & crew profile image with the existing document upload
+  /// API (multipart field `file`). Uses the picked bytes when available
+  /// (always on web — no `dart:io` file path is needed there), otherwise
+  /// the file path. Never throws; failures carry a user-facing message.
+  Future<CastImageUploadResult> uploadCastImage(PlatformFile file) async {
+    final invalid = validateCastImage(file);
+    if (invalid != null) return CastImageUploadResult.failure(invalid);
+    final url = ApiConstant.uploadContentImg;
+    final apiHelper = ApiHelper();
+    try {
+      final response = await apiHelper.sendMultipart(url, () async {
+        final request =
+            await apiHelper.multipartRequest('POST', Uri.parse(url));
+        final bytes = file.bytes;
+        if (bytes != null && bytes.isNotEmpty) {
+          request.files.add(http.MultipartFile.fromBytes('file', bytes,
+              filename: file.name));
+        } else {
+          request.files.add(await http.MultipartFile.fromPath(
+              'file', file.path!,
+              filename: file.name));
+        }
+        return request;
+      }).timeout(const Duration(minutes: 2));
+      if (kDebugMode) {
+        final body = response.body;
+        debugPrint('[Cast image] POST $url → HTTP ${response.statusCode}: '
+            '${body.length > 500 ? '${body.substring(0, 500)}…' : body}');
+      }
+      return parseImageUploadResponse(response.statusCode, response.body);
+    } on TimeoutException {
+      return CastImageUploadResult.failure(
+          'The image upload timed out. Please try again.');
+    } catch (e) {
+      debugPrint('[Cast image] upload error: ${e.runtimeType}: $e');
+      return CastImageUploadResult.failure(
+          'Could not upload the image. Please check your connection and try '
+          'again.');
+    }
+  }
+
+  /// URL of the uploaded image, or null on failure (used by Add Cast & Crew).
+  Future<String?> uploadSingleImageFile(PlatformFile file) async {
+    final result = await uploadCastImage(file);
+    return result.url;
+  }
+
+  /// Decides how to bring the stored cast/crew records of a content item in
+  /// line with the Edit form. Pure (no I/O) so it can be unit-tested.
+  ///
+  /// - entry with a castId: update it if its fields changed, else skip;
+  /// - entry without a castId: create it, unless an identical member (same
+  ///   kind, name and role, ignoring case) already exists or was already
+  ///   planned (prevents duplicate inserts);
+  /// - legacy placeholder: never written (its data lives on the content);
+  /// - loaded record no longer in the form: delete it, but only when the
+  ///   loaded records belong to this content ([loadedForContent]).
+  /// Also used by Edit Mini Series (ShortProvider.syncShortCastCrew).
+  static CastSyncPlan planCastSync({
+    required Map<int, Map<String, String>> loaded,
+    required bool loadedForContent,
+    required List<Map<String, String>> casts,
+    required List<Map<String, String>> crews,
+  }) {
+    String norm(String? v) => (v ?? '').trim().toLowerCase();
+    String identity(Map<String, String> m, bool isCrew) =>
+        '${isCrew ? 'crew' : 'cast'}|${norm(m['name'])}|'
+        '${isCrew ? norm(m['role']) : ''}';
+    bool sameFields(Map<String, String> a, Map<String, String> b) => const [
+          'name',
+          'role',
+          'image',
+          'description'
+        ].every((k) => (a[k] ?? '').trim() == (b[k] ?? '').trim());
+
+    final known = <String>{
+      for (final r
+          in (loadedForContent ? loaded.values : const <Map<String, String>>[]))
+        identity(r, r[castMemberCrewKey] == 'true'),
+    };
+    final creates = <Map<String, String>>[];
+    final updates = <Map<String, String>>[];
+    final keptIds = <int>{};
+
+    void consider(Map<String, String> entry, bool isCrew) {
+      if (entry[castMemberLegacyKey] == 'true') return;
+      final id = int.tryParse(entry[castMemberIdKey] ?? '');
+      if (id != null && id > 0) {
+        keptIds.add(id);
+        final before = loaded[id];
+        if (before == null || !sameFields(before, entry)) {
+          updates.add({...entry, castMemberCrewKey: isCrew ? 'true' : 'false'});
+        }
+        return;
+      }
+      final key = identity(entry, isCrew);
+      if (known.add(key)) {
+        creates.add({...entry, castMemberCrewKey: isCrew ? 'true' : 'false'});
+      }
+    }
+
+    for (final c in casts) {
+      consider(c, false);
+    }
+    for (final c in crews) {
+      consider(c, true);
+    }
+    final deletes = loadedForContent
+        ? loaded.keys.where((id) => !keptIds.contains(id)).toList()
+        : const <int>[];
+    return CastSyncPlan(creates: creates, updates: updates, deletes: deletes);
+  }
+
+  /// Saves the Edit form's cast and crew for [contentId] without creating
+  /// duplicates: existing members are updated in place, removed members are
+  /// deleted, and only new members are inserted. Reloads the stored list
+  /// afterwards so a further save sees the current record IDs.
+  Future<bool> syncCastAndCrewForContent(
     context, {
     required int contentId,
     int seasonId = 0,
@@ -3071,7 +3479,6 @@ class VideoProvider extends ChangeNotifier {
           isSuccess: false);
       return false;
     }
-
     if (hasIncompleteCastDraft) {
       CustomToast.show(
         context,
@@ -3081,50 +3488,23 @@ class VideoProvider extends ChangeNotifier {
       return false;
     }
 
-    final castsToSave = List<Map<String, String>>.from(_pendingCasts);
+    // A filled-in form that was not added yet is saved too (as before);
+    // when an existing member is being edited it replaces that member.
+    final casts = List<Map<String, String>>.from(_pendingCasts);
     if (hasCastDraft) {
-      castsToSave.add(_buildCastFromControllers());
+      final draft = _buildCastFromControllers();
+      final i = _editingCastIndex;
+      if (i != null && i < casts.length) {
+        casts[i] =
+            _mergeEdited(casts[i], draft, keepFromOriginal: const {'role'});
+      } else {
+        casts.add(draft);
+      }
     }
-
-    if (castsToSave.isEmpty) return true;
-
-    for (final cast in castsToSave) {
-      final saved = await _saveSingleCastPayload(
-        context,
-        contentId: contentId,
-        seasonId: seasonId,
-        cast: cast,
-      );
-      if (!saved) return false;
-    }
-
-    _pendingCasts.clear();
-    clearCastDraft(notify: false);
-    notifyListeners();
-    CustomToast.show(
-      context,
-      "${castsToSave.length} cast${castsToSave.length > 1 ? "s" : ""} saved successfully",
-      isSuccess: true,
-    );
-    return true;
-  }
-
-  Future<bool> saveAllCrewsForContent(
-    context, {
-    required int contentId,
-    int seasonId = 0,
-  }) async {
-    if (contentId <= 0) {
-      CustomToast.show(context, "Invalid content ID for crew save.",
-          isSuccess: false);
-      return false;
-    }
-
-    final crewsToSave = List<Map<String, String>>.from(_pendingCrews);
+    final crews = List<Map<String, String>>.from(_pendingCrews);
     if (hasCrewDraft) {
-      final crewDraft = _buildCrewFromControllers();
-      if ((crewDraft["name"] ?? "").isEmpty ||
-          (crewDraft["role"] ?? "").isEmpty) {
+      final draft = _buildCrewFromControllers();
+      if ((draft["name"] ?? "").isEmpty || (draft["role"] ?? "").isEmpty) {
         CustomToast.show(
           context,
           "Please complete the crew name and role before submitting.",
@@ -3132,13 +3512,17 @@ class VideoProvider extends ChangeNotifier {
         );
         return false;
       }
-      crewsToSave.add(crewDraft);
+      final i = _editingCrewIndex;
+      if (i != null && i < crews.length) {
+        crews[i] = _mergeEdited(crews[i], draft);
+      } else {
+        crews.add(draft);
+      }
     }
-
-    if (crewsToSave.isEmpty) return true;
-
-    for (final crew in crewsToSave) {
-      if ((crew["name"] ?? "").isEmpty || (crew["role"] ?? "").isEmpty) {
+    for (final crew in crews) {
+      if (crew[castMemberLegacyKey] == 'true') continue;
+      if ((crew["name"] ?? "").trim().isEmpty ||
+          (crew["role"] ?? "").trim().isEmpty) {
         CustomToast.show(
           context,
           "Each crew member must have a name and role.",
@@ -3146,31 +3530,81 @@ class VideoProvider extends ChangeNotifier {
         );
         return false;
       }
-
-      final payload = {
-        "name": (crew["name"] ?? "").trim(),
-        "role": (crew["role"] ?? "").trim(),
-        "image": (crew["image"] ?? "").trim(),
-        "description": "",
-      };
-
-      final saved = await _saveSingleCastPayload(
-        context,
-        contentId: contentId,
-        seasonId: seasonId,
-        cast: payload,
-      );
-      if (!saved) return false;
     }
 
-    _pendingCrews.clear();
-    clearCrewDraft(notify: false);
-    notifyListeners();
-    CustomToast.show(
-      context,
-      "${crewsToSave.length} crew${crewsToSave.length > 1 ? "s" : ""} saved successfully",
-      isSuccess: true,
+    final plan = planCastSync(
+      loaded: _loadedCastRecords,
+      loadedForContent: _castRecordsContentId == contentId,
+      casts: casts,
+      crews: crews,
     );
+    if (plan.isEmpty) return true;
+
+    final apiHelper = ApiHelper();
+    Map<String, dynamic> body(Map<String, String> m, int castId) => {
+          "castId": castId,
+          "contentId": contentId,
+          "description": (m["description"] ?? "").trim(),
+          "image": (m["image"] ?? "").trim(),
+          "name": (m["name"] ?? "").trim(),
+          "role": (m["role"] ?? "").trim(),
+          "seasonId": int.tryParse(m["seasonId"] ?? '') ?? seasonId,
+          if (int.tryParse(m["shortId"] ?? '') != null)
+            "shortId": int.parse(m["shortId"]!),
+        };
+    bool ok(dynamic response) {
+      if (response.statusCode < 200 || response.statusCode >= 300) return false;
+      try {
+        final decoded = json.decode(response.body);
+        if (decoded is Map &&
+            (decoded["success"] == false || decoded["isSuccess"] == false)) {
+          return false;
+        }
+      } catch (_) {}
+      return true;
+    }
+
+    try {
+      for (final m in plan.updates) {
+        final id = int.parse(m[castMemberIdKey]!);
+        final res =
+            await apiHelper.putApiWithBody(ApiConstant.updateCast, body(m, id));
+        if (!ok(res)) {
+          CustomToast.show(context, "Failed to update ${m["name"]}.",
+              isSuccess: false);
+          return false;
+        }
+      }
+      for (final id in plan.deletes) {
+        final res = await apiHelper.deleteApi(ApiConstant.deleteCastById(id));
+        if (!ok(res)) {
+          CustomToast.show(context, "Failed to remove a cast/crew member.",
+              isSuccess: false);
+          return false;
+        }
+      }
+      for (final m in plan.creates) {
+        final res =
+            await apiHelper.postApiWithBody(ApiConstant.saveCast, body(m, 0));
+        if (!ok(res)) {
+          CustomToast.show(context, "Failed to save ${m["name"]}.",
+              isSuccess: false);
+          return false;
+        }
+      }
+    } catch (error) {
+      debugPrint("Error while saving cast/crew: $error");
+      CustomToast.show(
+          context, "An unexpected error occurred while saving cast and crew.",
+          isSuccess: false);
+      return false;
+    } finally {
+      // Whatever was applied, reload so the form holds the stored records
+      // (with their IDs) and a retry cannot insert them again.
+      clearCastDraft(notify: false);
+      clearCrewDraft(notify: false);
+      await fetchCastByContentId(contentId);
+    }
     return true;
   }
 
@@ -3507,6 +3941,8 @@ class VideoProvider extends ChangeNotifier {
       final response = await apiHelper.getApi(apiUrl);
       if (response.statusCode != 200) {
         _contentCastList = [];
+        _castRecordsContentId = null;
+        _loadedCastRecords.clear();
         notifyListeners();
         return;
       }
@@ -3520,10 +3956,14 @@ class VideoProvider extends ChangeNotifier {
             .toList();
         _pendingCasts.clear();
         _pendingCrews.clear();
+        _editingCastIndex = null;
+        _editingCrewIndex = null;
+        _loadedCastRecords.clear();
         for (final item in _contentCastList) {
           final isCrew = item["isCrew"] == true ||
               item["isCrew"] == "true" ||
               item["crew"] == true;
+          final castId = int.tryParse('${item["castId"] ?? item["id"] ?? ''}');
           final map = <String, String>{
             "name": (item["name"] ?? item["castName"] ?? "").toString(),
             "role": (item["role"] ?? item["castRole"] ?? "").toString(),
@@ -3531,20 +3971,34 @@ class VideoProvider extends ChangeNotifier {
                 (item["image"] ?? item["imageUrl"] ?? item["castImage"] ?? "")
                     .toString(),
             "description": (item["description"] ?? "").toString(),
+            // Identity of the stored record, so saving updates/deletes it
+            // instead of inserting a copy.
+            if (castId != null && castId > 0) castMemberIdKey: '$castId',
+            if (item["seasonId"] != null) "seasonId": '${item["seasonId"]}',
+            if (item["shortId"] != null) "shortId": '${item["shortId"]}',
+            castMemberCrewKey: isCrew ? 'true' : 'false',
           };
+          if (castId != null && castId > 0) {
+            _loadedCastRecords[castId] = Map<String, String>.from(map);
+          }
           if (isCrew) {
             _pendingCrews.add(map);
           } else {
             _pendingCasts.add(map);
           }
         }
+        _castRecordsContentId = contentId;
       } else {
         _contentCastList = [];
+        _castRecordsContentId = null;
+        _loadedCastRecords.clear();
       }
       notifyListeners();
     } catch (error) {
       debugPrint("Error fetching cast by content id: $error");
       _contentCastList = [];
+      _castRecordsContentId = null;
+      _loadedCastRecords.clear();
       notifyListeners();
     }
   }
@@ -3636,6 +4090,7 @@ class VideoProvider extends ChangeNotifier {
             'role': '',
             'image': '',
             'description': '',
+            castMemberLegacyKey: 'true',
           });
         }
       }
@@ -3648,6 +4103,7 @@ class VideoProvider extends ChangeNotifier {
             'role': 'Director',
             'image': '',
             'description': '',
+            castMemberLegacyKey: 'true',
           });
         }
       }
@@ -4113,7 +4569,8 @@ class VideoProvider extends ChangeNotifier {
       final response = await apiHelper.getApi(apiUrl);
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final Map<String, dynamic> body = json.decode(response.body);
-        final breakdownResponse = ContentRevenueBreakdownResponse.fromJson(body);
+        final breakdownResponse =
+            ContentRevenueBreakdownResponse.fromJson(body);
         _contentRevenueBreakdown = breakdownResponse.data;
       } else {
         _contentRevenueBreakdown = null;
@@ -4223,49 +4680,20 @@ class VideoProvider extends ChangeNotifier {
       return;
     }
 
-    _isLoadingAudienceAnalytics = true;
+    // Location-wise and age-wise analytics are only available from the
+    // admin analytics API, which the Production House portal must never
+    // call. Until the backend exposes a Production House endpoint (scoped to
+    // this production house and validating content ownership), there is no
+    // data to load.
+    _locationAudience = [];
+    _ageAudience = [];
+    _isLoadingAudienceAnalytics = false;
     notifyListeners();
-
-    final apiHelper = ApiHelper();
-    try {
-      // 1. Location-wise views
-      final locationUrl = ApiConstant.audienceLocationWise(
-        contentId: contentId,
-        fromDate: fromDate,
-        toDate: toDate,
-      );
-      final locRes = await apiHelper.getApi(locationUrl);
-      if (locRes.statusCode >= 200 && locRes.statusCode < 300) {
-        final locBody = json.decode(locRes.body);
-        final locParsed = AudienceAnalyticsResponse.fromJson(locBody);
-        _locationAudience = locParsed.data;
-      } else {
-        _locationAudience = [];
-      }
-
-      // 2. Age-wise views
-      final ageUrl = ApiConstant.audienceAgeWise(
-        contentId: contentId,
-        fromDate: fromDate,
-        toDate: toDate,
-      );
-      final ageRes = await apiHelper.getApi(ageUrl);
-      if (ageRes.statusCode >= 200 && ageRes.statusCode < 300) {
-        final ageBody = json.decode(ageRes.body);
-        final ageParsed = AudienceAnalyticsResponse.fromJson(ageBody);
-        _ageAudience = ageParsed.data;
-      } else {
-        _ageAudience = [];
-      }
-    } catch (error) {
-      debugPrint('Error fetching audience analytics: $error');
-      _locationAudience = [];
-      _ageAudience = [];
-    } finally {
-      _isLoadingAudienceAnalytics = false;
-      notifyListeners();
-    }
   }
+
+  /// False until the backend provides a Production House-authorized
+  /// location-wise / age-wise analytics API.
+  bool get isAudienceAnalyticsApiAvailable => false;
 
   /// The ID of the record currently being edited/saved, or null when there
   /// is no real backend record yet (callers must not upload in that case).
@@ -4494,9 +4922,8 @@ bytesLength: null
     final xhr = html.HttpRequest();
     final formData = html.FormData();
 
-    final videoMimeType = file.type.isNotEmpty
-        ? file.type
-        : _videoMimeTypeForFileName(file.name);
+    final videoMimeType =
+        file.type.isNotEmpty ? file.type : _videoMimeTypeForFileName(file.name);
     final typedFile = html.Blob([file], videoMimeType);
     formData.appendBlob('file', typedFile, file.name);
 
@@ -4914,6 +5341,7 @@ bytesLength: null
     _variantUploadTasks.clear();
     _variantUploadProgressInfo.clear();
     _variantSelectedFiles.clear();
+    _variantCompletedFileNames.clear();
     _variantUploadErrors.clear();
     _variantSentBytes.clear();
     _variantTotalBytes.clear();
@@ -4988,6 +5416,10 @@ bytesLength: null
     _selectedSubLanguages.clear();
     _castList.clear();
     _directorList.clear();
+    _loadedCastRecords.clear();
+    _castRecordsContentId = null;
+    _editingCastIndex = null;
+    _editingCrewIndex = null;
     _pendingCasts.clear();
     _pendingCrews.clear();
     _contentCastList = [];
@@ -5540,7 +5972,9 @@ BODY: $responseBody
       _isTrailerUploading = false;
       trailerUploadProgress = 0.0;
       trailerUploadProgressInfo = null;
-      for (final key in _movieVariantUploading.keys.where((k) => k.endsWith(':trailer')).toList()) {
+      for (final key in _movieVariantUploading.keys
+          .where((k) => k.endsWith(':trailer'))
+          .toList()) {
         _movieVariantUploading[key] = false;
         _movieVariantUploadProgress[key] = 0.0;
       }
@@ -5548,15 +5982,22 @@ BODY: $responseBody
       _isTeaserUploading = false;
       teaserUploadProgress = 0.0;
       teaserUploadProgressInfo = null;
-      for (final key in _movieVariantUploading.keys.where((k) => k.endsWith(':teaser')).toList()) {
+      for (final key in _movieVariantUploading.keys
+          .where((k) => k.endsWith(':teaser'))
+          .toList()) {
         _movieVariantUploading[key] = false;
         _movieVariantUploadProgress[key] = 0.0;
       }
-    } else if (label == "Movie File" || label == "Video File" || label == "movie" || label == "video") {
+    } else if (label == "Movie File" ||
+        label == "Video File" ||
+        label == "movie" ||
+        label == "video") {
       _isMovieUploading = false;
       movieUploadProgress = 0.0;
       primaryUploadProgressInfo = null;
-      for (final key in _movieVariantUploading.keys.where((k) => k.endsWith(':movie') || k.endsWith(':video')).toList()) {
+      for (final key in _movieVariantUploading.keys
+          .where((k) => k.endsWith(':movie') || k.endsWith(':video'))
+          .toList()) {
         _movieVariantUploading[key] = false;
         _movieVariantUploadProgress[key] = 0.0;
       }
@@ -6023,7 +6464,8 @@ BODY: $responseBody
     _submittedVariantLanguages.clear();
     for (final id in ids) {
       final deleted = await _deleteContentRecord(id);
-      debugPrint('[ContentId] discard $id -> ${deleted ? 'deleted' : 'failed'}');
+      debugPrint(
+          '[ContentId] discard $id -> ${deleted ? 'deleted' : 'failed'}');
     }
   }
 
@@ -6547,4 +6989,32 @@ class RatingReviewItem {
       userProfile: (json['userProfile'] ?? '').toString(),
     );
   }
+}
+
+/// Result of [VideoProvider.planCastSync]: what to write to the cast API.
+class CastSyncPlan {
+  final List<Map<String, String>> creates;
+  final List<Map<String, String>> updates;
+  final List<int> deletes;
+  const CastSyncPlan({
+    required this.creates,
+    required this.updates,
+    required this.deletes,
+  });
+  bool get isEmpty => creates.isEmpty && updates.isEmpty && deletes.isEmpty;
+}
+
+/// Outcome of a cast & crew profile image upload.
+class CastImageUploadResult {
+  const CastImageUploadResult.success(String this.url)
+      : error = null,
+        statusCode = null;
+  const CastImageUploadResult.failure(String this.error, {this.statusCode})
+      : url = null;
+
+  final String? url;
+  final String? error;
+  final int? statusCode;
+
+  bool get isSuccess => url != null;
 }

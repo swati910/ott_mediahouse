@@ -42,7 +42,9 @@ void main() {
 
       // Verify Personal Details
       expect(provider.mediaHouseNameController.text, "Star Studios");
-      expect(provider.firmTypeController.text, "Private Limited (Pvt Ltd)");
+      // A value saved by the old Edit-only list loads as the shared
+      // registration value (FirmTypeValue), so the dropdown selects it.
+      expect(provider.firmTypeController.text, "Private Limited");
       expect(provider.emailController.text, "producer@starstudios.com");
       expect(provider.mobileController.text, "9876543210");
       expect(provider.descriptionController.text, "Premier film production studio");

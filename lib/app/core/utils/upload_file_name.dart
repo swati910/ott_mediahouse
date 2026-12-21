@@ -24,7 +24,8 @@ String uniqueUploadFileName(String original, {DateTime? now, Random? random}) {
   if (base.isEmpty) base = 'image';
   if (base.length > 60) base = base.substring(0, 60);
   final stamp = (now ?? DateTime.now()).millisecondsSinceEpoch;
-  final salt = (random ?? _random).nextInt(0x10000).toRadixString(16).padLeft(4, '0');
+  final salt =
+      (random ?? _random).nextInt(0x10000).toRadixString(16).padLeft(4, '0');
   final safeExtension = extension.replaceAll(RegExp(r'[^A-Za-z0-9.]'), '');
   return '${base}_${stamp}_$salt$safeExtension';
 }

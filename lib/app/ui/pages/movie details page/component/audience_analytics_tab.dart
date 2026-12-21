@@ -74,7 +74,11 @@ class _AudienceAnalyticsTabState extends State<AudienceAnalyticsTab> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'No audience demographic analytics recorded yet for this content.',
+                        provider.isAudienceAnalyticsApiAvailable
+                            ? 'No audience demographic analytics recorded yet for this content.'
+                            : 'Location-wise and age-wise analytics will appear here once the '
+                                'Production House analytics API is available.',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 14,
                           color: isDark ? Colors.white70 : Colors.black54,
@@ -231,14 +235,18 @@ class _AudienceAnalyticsTabState extends State<AudienceAnalyticsTab> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          item.label,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: isDark ? Colors.white : Colors.black87,
+                        Expanded(
+                          child: Text(
+                            item.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white : Colors.black87,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         Text(
                           '${item.value.toInt()} views (${(pct * 100).toStringAsFixed(1)}%)',
                           style: TextStyle(

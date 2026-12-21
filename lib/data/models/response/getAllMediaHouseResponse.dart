@@ -1,4 +1,3 @@
-
 import '../../../domain/entities/mediaHouse.dart';
 
 class GetAllMediaHouseResponse {
@@ -51,4 +50,3 @@ class Data {
     return data;
   }
 }
-

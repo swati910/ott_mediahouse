@@ -17,7 +17,8 @@ class AudienceAnalyticsResponse {
         success: true,
         data: json
             .whereType<Map>()
-            .map((item) => AudienceMetricItem.fromJson(Map<String, dynamic>.from(item)))
+            .map((item) =>
+                AudienceMetricItem.fromJson(Map<String, dynamic>.from(item)))
             .toList(),
       );
     }
@@ -28,13 +29,16 @@ class AudienceAnalyticsResponse {
       if (rawData is List) {
         parsed = rawData
             .whereType<Map>()
-            .map((item) => AudienceMetricItem.fromJson(Map<String, dynamic>.from(item)))
+            .map((item) =>
+                AudienceMetricItem.fromJson(Map<String, dynamic>.from(item)))
             .toList();
       } else if (rawData is Map) {
         rawData.forEach((key, value) {
           parsed.add(AudienceMetricItem(
             label: key.toString(),
-            value: (value is num) ? value.toDouble() : double.tryParse(value.toString()) ?? 0.0,
+            value: (value is num)
+                ? value.toDouble()
+                : double.tryParse(value.toString()) ?? 0.0,
           ));
         });
       }

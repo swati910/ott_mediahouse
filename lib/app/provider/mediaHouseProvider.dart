@@ -1,3 +1,4 @@
+import 'package:media_house/app/core/profile/firm_type.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -71,6 +72,15 @@ class MediaHouseProvider extends ChangeNotifier {
   String? selectedImage;
 
   MediaHouseDashboardData _mediaHouseDashboardData = MediaHouseDashboardData();
+
+  /// True once dashboard figures came from the server or the cache. Until
+  /// then the default (all-zero) object must not be shown as real figures.
+  bool _dashboardLoaded = false;
+  bool get dashboardLoaded => _dashboardLoaded;
+
+  /// Set when loading the dashboard figures failed and nothing is loaded.
+  String? _dashboardError;
+  String? get dashboardError => _dashboardError;
   MediaHouseDashboardData get mediaHouseDashboardData =>
       _mediaHouseDashboardData;
 
@@ -88,16 +98,14 @@ class MediaHouseProvider extends ChangeNotifier {
       'file': _mediaHouse.registrationCertificate == ""
           ? null
           : _mediaHouse.registrationCertificate,
-      'description':
-          'Proof of business entity (LLC, Pvt Ltd, Corporation).',
+      'description': 'Proof of business entity (LLC, Pvt Ltd, Corporation).',
       'fileName': '',
       'fileSize': ''
     };
 
     uploadedDocuments['Aadhaar Card'] = {
       'file': _mediaHouse.adharCard == "" ? null : _mediaHouse.adharCard,
-      'description':
-          'Government-issued identity proof for Indian citizens.',
+      'description': 'Government-issued identity proof for Indian citizens.',
       'fileName': '',
       'fileSize': ''
     };
@@ -136,18 +144,15 @@ class MediaHouseProvider extends ChangeNotifier {
     };
 
     uploadedDocuments['Identity Proof'] = {
-      'file': _mediaHouse.identityProof == ""
-          ? null
-          : _mediaHouse.identityProof,
+      'file':
+          _mediaHouse.identityProof == "" ? null : _mediaHouse.identityProof,
       'description': 'Additional government-issued identity proof.',
       'fileName': '',
       'fileSize': ''
     };
 
     uploadedDocuments['Address Proof'] = {
-      'file': _mediaHouse.addressProof == ""
-          ? null
-          : _mediaHouse.addressProof,
+      'file': _mediaHouse.addressProof == "" ? null : _mediaHouse.addressProof,
       'description': 'Proof of registered office address.',
       'fileName': '',
       'fileSize': ''
@@ -186,6 +191,11 @@ class MediaHouseProvider extends ChangeNotifier {
   }
 
   // Fetch Movie Transactions by Media House ID (v2)
+  /// Set when the last purchase-transactions request failed (so the table
+  /// shows an error instead of "no transactions").
+  String? _movieTransactionsError;
+  String? get movieTransactionsError => _movieTransactionsError;
+
   Future<void> fetchMovieTransactions(
     int mediaHouseId, {
     String? startDate,
@@ -194,6 +204,7 @@ class MediaHouseProvider extends ChangeNotifier {
     int size = 10,
   }) async {
     _isLoadingMovieTransactions = true;
+    _movieTransactionsError = null;
     notifyListeners();
     String apiUrl = ApiConstant.movieTransactionsByMediaHouse(
       mediaHouseId,
@@ -211,15 +222,19 @@ class MediaHouseProvider extends ChangeNotifier {
         MovieTransactionResponse transactionResponse =
             MovieTransactionResponse.fromJson(responseBody);
         _movieTransactions = transactionResponse.data;
+      } else {
+        _movieTransactionsError =
+            'Unable to load purchase transactions (HTTP ${response.statusCode}).';
       }
     } catch (error) {
       debugPrint("Error fetching movie transactions: $error");
+      _movieTransactionsError =
+          'Unable to load purchase transactions. Please try again.';
     } finally {
       _isLoadingMovieTransactions = false;
       notifyListeners();
     }
   }
-
 
   // Fetch all moviesByMediaHouseId
   Future<void> fetchMediaHouseDashboardData(int mediaHouseId) async {
@@ -244,6 +259,8 @@ class MediaHouseProvider extends ChangeNotifier {
           cacheLoaded = true;
           _mediaHouseDashboardData =
               MediaHouseDashboardData.fromJson(cached.payload);
+          _dashboardLoaded = true;
+          _dashboardError = null;
           notifyListeners();
         }
       }
@@ -262,6 +279,8 @@ class MediaHouseProvider extends ChangeNotifier {
         if (mediaHouseDashboardCount.isSuccess == true) {
           if (mediaHouseDashboardCount.data != null) {
             _mediaHouseDashboardData = mediaHouseDashboardCount.data!;
+            _dashboardLoaded = true;
+            _dashboardError = null;
             if (cacheKey != null && userId != null) {
               await StorageService.instance.portalCache.write(
                 boxName: HiveBoxes.dashboardCache,
@@ -275,9 +294,11 @@ class MediaHouseProvider extends ChangeNotifier {
             notifyListeners();
           } else {
             debugPrint("empty list: ${mediaHouseDashboardCount.message}");
+            _markDashboardFailed(mediaHouseDashboardCount.message);
           }
         } else {
           debugPrint("Error: ${mediaHouseDashboardCount.message}");
+          _markDashboardFailed(mediaHouseDashboardCount.message);
         }
       } else {
         throw Exception(
@@ -288,8 +309,25 @@ class MediaHouseProvider extends ChangeNotifier {
       debugPrint(
         'Error occurred while fetching media house dashboard data: $error',
       );
-      notifyListeners();
+      _markDashboardFailed(null);
     }
+  }
+
+  /// The dashboard request cannot be made (no production house ID).
+  void reportDashboardUnavailable() => _markDashboardFailed(
+      'Your production house details could not be loaded, so the '
+      'dashboard figures are unavailable.');
+
+  /// Records a failed dashboard load (presentation state only). Figures
+  /// already loaded (server or cache) stay visible.
+  void _markDashboardFailed(String? message) {
+    if (_dashboardLoaded) return;
+    final text = message?.trim() ?? '';
+    _dashboardError = text.isNotEmpty
+        ? text
+        : 'Unable to load your dashboard figures. Please check your '
+            'connection and try again.';
+    notifyListeners();
   }
 
   io.File? _imageFile; // For mobile platforms
@@ -579,8 +617,7 @@ class MediaHouseProvider extends ChangeNotifier {
       CustomToast.show(
           context,
           UserMessage.forException(e,
-              fallbackMessage:
-                  'Unable to upload the image. Please try again.'),
+              fallbackMessage: 'Unable to upload the image. Please try again.'),
           isSuccess: false);
     } finally {
       _isUploading = false;
@@ -932,8 +969,7 @@ class MediaHouseProvider extends ChangeNotifier {
       return {
         'success': false,
         'message': UserMessage.forException(error,
-            fallbackMessage:
-                'Unable to update the profile. Please try again.')
+            fallbackMessage: 'Unable to update the profile. Please try again.')
       };
     }
   }
@@ -1010,8 +1046,7 @@ class MediaHouseProvider extends ChangeNotifier {
       return {
         'success': false,
         'message': UserMessage.forException(error,
-            fallbackMessage:
-                'Unable to update the document. Please try again.')
+            fallbackMessage: 'Unable to update the document. Please try again.')
       };
     }
   }
@@ -1019,7 +1054,8 @@ class MediaHouseProvider extends ChangeNotifier {
   void setValue(MediaHouse mediaHouse) {
     _mediaHouse = mediaHouse;
     mediaHouseNameController.text = mediaHouse.mediaHouseName ?? "";
-    firmTypeController.text = mediaHouse.firmType?.toString() ?? "";
+    firmTypeController.text =
+        FirmTypeValue.normalize(mediaHouse.firmType?.toString()) ?? "";
     mobileController.text = mediaHouse.contactNumber ?? "";
     emailController.text = mediaHouse.email ?? "";
     descriptionController.text = mediaHouse.discription ?? "";
@@ -1270,7 +1306,7 @@ class MediaHouseProvider extends ChangeNotifier {
   }) async {
     final localSharePreferences = LocalSharePreferences();
     final mediaHouse = await localSharePreferences.getMediaHouse();
-    print(mediaHouse!.mediaHouseName! + ':::::::::MediaHouse:::::::');
+    debugPrint('${mediaHouse!.mediaHouseName}:::::::::MediaHouse:::::::');
     if (selectedTimeRange == 0) {
       isWeek = true;
       isMonth = false;
@@ -1356,7 +1392,7 @@ class MediaHouseProvider extends ChangeNotifier {
     }
     final localSharePreferences = LocalSharePreferences();
     final mediaHouse = await localSharePreferences.getMediaHouse();
-    print(mediaHouse!.mediaHouseName! + ':::::::::MediaHouse:::::::');
+    debugPrint('${mediaHouse!.mediaHouseName}:::::::::MediaHouse:::::::');
     String apiUrl = ApiConstant.viewCountGraphByMediaHouse(
       mediaHouse.id,
       startDate,
@@ -1409,7 +1445,7 @@ class MediaHouseProvider extends ChangeNotifier {
   }) async {
     final localSharePreferences = LocalSharePreferences();
     final mediaHouse = await localSharePreferences.getMediaHouse();
-    print(mediaHouse!.mediaHouseName! + ':::::::::MediaHouse:::::::');
+    debugPrint('${mediaHouse!.mediaHouseName}:::::::::MediaHouse:::::::');
     if (selectedTimeRange == 0) {
       isWeek = true;
       isMonth = false;

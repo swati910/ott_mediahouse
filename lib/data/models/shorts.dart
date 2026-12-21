@@ -1,3 +1,4 @@
+import 'json_numbers.dart';
 import '../../domain/entities/content.dart';
 
 class ShortMasterResponse {
@@ -45,16 +46,16 @@ class Data {
   });
 
   factory Data.fromJson(Map<String, dynamic> json) => Data(
-        totalItems: json["totalItems"],
+        totalItems: jsonInt(json["totalItems"]),
         miniSeries: json["miniSeries"] == null
             ? []
             : List<ShortModel>.from(
                 json["miniSeries"]!.map((x) => ShortModel.fromJson(x))),
-        totalPages: json["totalPages"],
-        pageSize: json["pageSize"],
+        totalPages: jsonInt(json["totalPages"]),
+        pageSize: jsonInt(json["pageSize"]),
         hasPrevious: json["hasPrevious"],
         hasNext: json["hasNext"],
-        currentPage: json["currentPage"],
+        currentPage: jsonInt(json["currentPage"]),
       );
 
   Map<String, dynamic> toJson() => {
@@ -76,7 +77,9 @@ class ShortModel {
   String? description;
   String? posterUrl;
   int? totalParts;
-  int? coinsPerPart;
+
+  /// Price per episode; may be a decimal (e.g. 1.5).
+  num? coinsPerPart;
   String? creatorName;
   int? viewCount;
   int? likeCount;
@@ -114,18 +117,18 @@ class ShortModel {
   });
 
   factory ShortModel.fromJson(Map<String, dynamic> json) => ShortModel(
-        id: json["id"],
+        id: jsonInt(json["id"]),
         title: json["title"],
         description: json["description"],
         posterUrl: json["posterUrl"],
-        totalParts: json["totalParts"],
-        coinsPerPart: json["coinsPerPart"],
+        totalParts: jsonInt(json["totalParts"]),
+        coinsPerPart: jsonNum(json["coinsPerPart"]),
         creatorName: json["creatorName"],
-        viewCount: json["viewCount"],
-        likeCount: json["likeCount"],
+        viewCount: jsonInt(json["viewCount"]),
+        likeCount: jsonInt(json["likeCount"]),
         isTrending: json["isTrending"],
         category: json["category"],
-        mediaHouseId: json["mediaHouseId"],
+        mediaHouseId: jsonInt(json["mediaHouseId"]),
         rentlDuration: json["rentlDuration"],
         castList: json["castList"] == null
             ? []

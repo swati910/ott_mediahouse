@@ -48,10 +48,37 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
     super.dispose();
   }
 
-  void _fetchTickets() {
+  /// Page-level load state: the provider's own `isLoading`/`error` are
+  /// never set, so without this a failed load looked like "no tickets".
+  bool _ticketsLoading = true;
+  String? _ticketsError;
+
+  Future<void> _fetchTickets() async {
     final provider = context.read<TicketProvider>();
-    provider.getRaisedTicketByUserId();
     _selectedIndex = null;
+    if (mounted) {
+      setState(() {
+        _ticketsLoading = true;
+        _ticketsError = null;
+      });
+    }
+    String? error;
+    try {
+      final result = await provider.getRaisedTicketByUserId();
+      // Non-200 ('failure') or an exception; "no data" means no tickets.
+      if (result['failure'] == true ||
+          '${result['message']}'.startsWith('Unable to load')) {
+        error = 'Unable to load your support tickets. Please try again.';
+      }
+    } catch (e) {
+      debugPrint('Help desk tickets load failed: $e');
+      error = 'Unable to load your support tickets. Please try again.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _ticketsLoading = false;
+      _ticketsError = error;
+    });
   }
 
   List<TicketRaised> _filteredTickets(List<TicketRaised> tickets) {
@@ -101,19 +128,25 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
       ),
       body: Consumer<TicketProvider>(
         builder: (context, provider, _) {
-          if (provider.isLoading) {
+          final noTickets = provider.tickets.isEmpty;
+          if (provider.isLoading || (_ticketsLoading && noTickets)) {
             return Center(
               child: CircularProgressIndicator(
                 color: selectedThemeData.primaryColor,
               ),
             );
           }
-          if (provider.error != null) {
+          final loadError =
+              provider.error?.toString() ?? (noTickets ? _ticketsError : null);
+          if (loadError != null) {
             return Center(
+              key: const Key('helpDeskLoadError'),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text("Error: ${provider.error}"),
+                  Text(loadError,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: selectedThemeData.canvasColor)),
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: _fetchTickets,
@@ -143,14 +176,16 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                           ),
                           Container(
                             width: 1,
-                            color: isDark ? Colors.white12 : Colors.grey.shade200,
+                            color:
+                                isDark ? Colors.white12 : Colors.grey.shade200,
                           ),
                           _buildSidebar(selectedThemeData, tickets),
                         ],
                       )
                     : Column(
                         children: [
-                          _buildSidebar(selectedThemeData, tickets, isMobile: true),
+                          _buildSidebar(selectedThemeData, tickets,
+                              isMobile: true),
                           Expanded(
                             child: _buildTicketDetails(
                               selectedThemeData,
@@ -187,14 +222,16 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
         crossAxisAlignment: WrapCrossAlignment.center,
         alignment: WrapAlignment.spaceBetween,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ChoiceChip(
                 label: const Text("All Tickets"),
                 selected: _selectedTab == "All",
                 onSelected: (_) => setState(() => _selectedTab = "All"),
-                selectedColor: selectedThemeData.primaryColor.withValues(alpha: 0.2),
+                selectedColor:
+                    selectedThemeData.primaryColor.withValues(alpha: 0.2),
                 labelStyle: TextStyle(
                   fontWeight: FontWeight.w600,
                   color: _selectedTab == "All"
@@ -230,8 +267,9 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
               ),
             ],
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SizedBox(
                 width: 260,
@@ -248,6 +286,8 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                     prefixIcon: const Icon(Icons.search, size: 18),
                     suffixIcon: _searchController.text.isNotEmpty
                         ? IconButton(
+                            color: selectedThemeData.canvasColor
+                                .withValues(alpha: 0.6),
                             icon: const Icon(Icons.clear, size: 16),
                             onPressed: () {
                               _searchController.clear();
@@ -368,7 +408,9 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                           ? const Color(0xFF10B981).withValues(alpha: 0.15)
                           : const Color(0xFFF59E0B).withValues(alpha: 0.15),
                       child: Icon(
-                        isResolved ? Icons.check_circle : Icons.pending_outlined,
+                        isResolved
+                            ? Icons.check_circle
+                            : Icons.pending_outlined,
                         color: isResolved
                             ? const Color(0xFF10B981)
                             : const Color(0xFFF59E0B),
@@ -426,7 +468,8 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                                 ticket.category!,
                                 style: TextStyle(
                                   fontSize: 10,
-                                  color: isDark ? Colors.white38 : Colors.black38,
+                                  color:
+                                      isDark ? Colors.white38 : Colors.black38,
                                 ),
                               ),
                             ],
@@ -508,8 +551,10 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                               ),
                               decoration: BoxDecoration(
                                 color: isResolved
-                                    ? const Color(0xFF10B981).withValues(alpha: 0.15)
-                                    : const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                                    ? const Color(0xFF10B981)
+                                        .withValues(alpha: 0.15)
+                                    : const Color(0xFFF59E0B)
+                                        .withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
@@ -583,12 +628,15 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                   if (ticket.email != null)
                     _metaItem(Icons.email_outlined, 'Email', ticket.email!),
                   if (ticket.mobileNumber != null)
-                    _metaItem(Icons.phone_outlined, 'Phone', ticket.mobileNumber!),
+                    _metaItem(
+                        Icons.phone_outlined, 'Phone', ticket.mobileNumber!),
                   if (ticket.date != null)
                     _metaItem(
                       Icons.calendar_today_outlined,
                       'Created',
-                      DateTime.fromMillisecondsSinceEpoch(ticket.date!).toString().split('.')[0],
+                      DateTime.fromMillisecondsSinceEpoch(ticket.date!)
+                          .toString()
+                          .split('.')[0],
                     ),
                 ],
               ),
@@ -643,7 +691,8 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                     ticket.image!,
                     height: 180,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const Text('Image unavailable'),
+                    errorBuilder: (_, __, ___) =>
+                        const Text('Image unavailable'),
                   ),
                 ),
               ],
@@ -700,12 +749,16 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
             color: isDark ? Colors.white38 : Colors.black38,
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: isDark ? Colors.white70 : Colors.black87,
+        // Long values (e.g. emails) ellipsize instead of overflowing.
+        Flexible(
+          child: Text(
+            value,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
           ),
         ),
       ],
@@ -782,7 +835,8 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                               items: _categories.map((c) {
                                 return DropdownMenuItem(
                                   value: c,
-                                  child: Text(c, style: const TextStyle(fontSize: 13)),
+                                  child: Text(c,
+                                      style: const TextStyle(fontSize: 13)),
                                 );
                               }).toList(),
                               onChanged: (val) {
@@ -826,7 +880,8 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                               items: _priorities.map((p) {
                                 return DropdownMenuItem(
                                   value: p,
-                                  child: Text(p, style: const TextStyle(fontSize: 13)),
+                                  child: Text(p,
+                                      style: const TextStyle(fontSize: 13)),
                                 );
                               }).toList(),
                               onChanged: (val) {
@@ -878,7 +933,8 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
               const SizedBox(height: 16),
 
               // Image Attachment
-              provider.uploadedImageUrl == null || provider.uploadedImageUrl == ''
+              provider.uploadedImageUrl == null ||
+                      provider.uploadedImageUrl == ''
                   ? OutlinedButton.icon(
                       onPressed: provider.pickImage,
                       icon: const Icon(Icons.attach_file, size: 16),
@@ -907,8 +963,10 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                         const SizedBox(width: 12),
                         TextButton.icon(
                           onPressed: provider.removeImage,
-                          icon: const Icon(Icons.delete, color: Colors.red, size: 16),
-                          label: const Text('Remove', style: TextStyle(color: Colors.red)),
+                          icon: const Icon(Icons.delete,
+                              color: Colors.red, size: 16),
+                          label: const Text('Remove',
+                              style: TextStyle(color: Colors.red)),
                         ),
                       ],
                     ),
@@ -918,11 +976,13 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                 onPressed: () async {
                   if (provider.topicController.text.trim().isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Please enter a ticket subject')),
+                      const SnackBar(
+                          content: Text('Please enter a ticket subject')),
                     );
                     return;
                   }
                   final res = await provider.raiseTicket();
+                  if (!context.mounted) return;
                   if (res['success'] == true) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(res['message'].toString())),
@@ -930,7 +990,9 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                     _fetchTickets();
                   } else {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(res['message']?.toString() ?? 'Error raising ticket')),
+                      SnackBar(
+                          content: Text(res['message']?.toString() ??
+                              'Error raising ticket')),
                     );
                   }
                 },
@@ -939,7 +1001,8 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: theme.primaryColor,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
@@ -961,7 +1024,8 @@ class _HelpDeskPageState extends State<HelpDeskPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Confirm Delete'),
-        content: Text('Are you sure you want to delete ticket #${ticket.tickedId}?'),
+        content:
+            Text('Are you sure you want to delete ticket #${ticket.tickedId}?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),

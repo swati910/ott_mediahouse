@@ -438,13 +438,11 @@ class _MessageComposerSection extends StatelessWidget {
                       .toList(),
                 );
               }
-              return Row(
-                children: buttons
-                    .map((button) => Padding(
-                          padding: const EdgeInsets.only(right: 10),
-                          child: button,
-                        ))
-                    .toList(),
+              // Wraps instead of overflowing when the buttons do not fit.
+              return Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: buttons,
               );
             },
           ),
@@ -590,6 +588,7 @@ class _AttachmentPicker extends StatelessWidget {
               onPressed: provider.isAttachmentUploading
                   ? null
                   : provider.clearAttachment,
+              color: Theme.of(context).canvasColor.withValues(alpha: 0.7),
               icon: const Icon(Icons.close_rounded),
             ),
           OutlinedButton(
@@ -659,6 +658,7 @@ class _NotificationHistorySection extends StatelessWidget {
       icon: Icons.history_rounded,
       trailing: IconButton.filledTonal(
         tooltip: 'Filters',
+        color: theme.canvasColor,
         onPressed: () => showModalBottomSheet(
           context: context,
           showDragHandle: true,

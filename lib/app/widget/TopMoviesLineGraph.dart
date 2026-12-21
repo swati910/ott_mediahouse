@@ -83,6 +83,17 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
     );
   }
 
+  /// Brand red for text/lines; in Dark theme a lighter tint of it, because
+  /// the brand red is only ~2.9:1 on the dark card surface.
+  Color _accent(ThemeData theme) => theme.brightness == Brightness.dark
+      ? Color.lerp(theme.primaryColor, Colors.white, 0.35)!
+      : theme.primaryColor;
+
+  TextStyle? _dropdownTextStyle(ThemeData theme) =>
+      Theme.of(context).textTheme.titleMedium?.copyWith(
+            color: theme.canvasColor,
+          );
+
   Widget _buildHeader(ThemeData theme, GraphProvider provider, bool isMobile) {
     if (isMobile) {
       return Column(
@@ -91,7 +102,7 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
           Text(
             widget.isRevenue ? 'Top Performing Content' : 'Top Rated Content',
             style: TextStyle(
-              color: theme.primaryColor,
+              color: _accent(theme),
               fontSize: 16,
               fontWeight: FontWeight.bold,
             ),
@@ -113,15 +124,19 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
 
     return Row(
       children: [
-        Text(
-          widget.isRevenue ? 'Top Performing Content' : 'Top Rated Content',
-          style: TextStyle(
-            color: theme.primaryColor,
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
+        Flexible(
+          child: Text(
+            widget.isRevenue ? 'Top Performing Content' : 'Top Rated Content',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: _accent(theme),
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
-        const Spacer(),
+        const SizedBox(width: 12),
         Text(
           provider.selectedDateRange == null
               ? "Select Date Range"
@@ -321,7 +336,7 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
                           Text(
                             "Location Wise Filters",
                             style: TextStyle(
-                              color: theme.primaryColor,
+                              color: _accent(theme),
                               fontWeight: FontWeight.bold,
                               fontSize: 18,
                             ),
@@ -406,6 +421,9 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
                         children: [
                           Expanded(
                             child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _accent(theme),
+                              ),
                               onPressed: () => Navigator.pop(dialogContext),
                               child: const Text("Cancel"),
                             ),
@@ -587,7 +605,7 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
                           Text(
                             title,
                             style: TextStyle(
-                              color: theme.primaryColor,
+                              color: _accent(theme),
                               fontSize: 17,
                               fontWeight: FontWeight.bold,
                             ),
@@ -595,6 +613,7 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
                           const Spacer(),
                           IconButton(
                             onPressed: () => Navigator.pop(dialogContext),
+                            color: theme.canvasColor,
                             icon: const Icon(Icons.close),
                           ),
                         ],
@@ -644,7 +663,11 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
                                   final item = filtered[index];
                                   return ListTile(
                                     dense: true,
-                                    title: Text(item),
+                                    title: Text(
+                                      item,
+                                      style:
+                                          TextStyle(color: theme.canvasColor),
+                                    ),
                                     onTap: () =>
                                         Navigator.pop(dialogContext, item),
                                   );
@@ -687,28 +710,37 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
               onChanged: onChanged,
               borderRadius: BorderRadius.circular(12),
               dropdownColor: theme.cardColor,
+              style: _dropdownTextStyle(theme),
+              iconEnabledColor: theme.canvasColor.withValues(alpha: 0.7),
             ),
           )
         : DropdownButtonFormField<String>(
             initialValue: value,
+            isExpanded: true,
             decoration: _filterInputDecoration(theme, label),
             items: items
                 .map(
                   (item) => DropdownMenuItem<String>(
                     value: item,
-                    child: Text(item),
+                    child: Text(item, overflow: TextOverflow.ellipsis),
                   ),
                 )
                 .toList(growable: false),
             onChanged: onChanged,
             borderRadius: BorderRadius.circular(12),
             dropdownColor: theme.cardColor,
+            style: _dropdownTextStyle(theme),
+            iconEnabledColor: theme.canvasColor.withValues(alpha: 0.7),
           );
   }
 
   InputDecoration _filterInputDecoration(ThemeData theme, String label) {
     return InputDecoration(
       labelText: label,
+      labelStyle: TextStyle(color: theme.canvasColor.withValues(alpha: 0.7)),
+      floatingLabelStyle: TextStyle(color: _accent(theme)),
+      prefixIconColor: theme.canvasColor.withValues(alpha: 0.7),
+      suffixIconColor: theme.canvasColor.withValues(alpha: 0.7),
       isDense: true,
       filled: true,
       fillColor: theme.scaffoldBackgroundColor.withValues(alpha: 0.4),
@@ -730,26 +762,62 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
   }
 
   Widget _buildChart(ThemeData theme, GraphProvider provider) {
+    final axisLabelStyle =
+        TextStyle(color: theme.canvasColor.withValues(alpha: 0.78));
+    final gridLines = MajorGridLines(
+      width: 0.7,
+      color: theme.canvasColor.withValues(alpha: 0.12),
+    );
+    final axisLine = AxisLine(
+      width: 1,
+      color: theme.canvasColor.withValues(alpha: 0.3),
+    );
+    final tickLines = MajorTickLines(
+      color: theme.canvasColor.withValues(alpha: 0.3),
+    );
+    final seriesColor = _accent(theme);
     return SfCartesianChart(
+      backgroundColor: Colors.transparent,
       primaryXAxis: CategoryAxis(
-        labelStyle: TextStyle(color: theme.canvasColor.withValues(alpha: 0.78)),
+        labelStyle: axisLabelStyle,
+        majorGridLines: gridLines,
+        axisLine: axisLine,
+        majorTickLines: tickLines,
       ),
       primaryYAxis: NumericAxis(
-        labelStyle: TextStyle(color: theme.canvasColor.withValues(alpha: 0.78)),
+        labelStyle: axisLabelStyle,
+        majorGridLines: gridLines,
+        axisLine: axisLine,
+        majorTickLines: tickLines,
       ),
       plotAreaBorderWidth: 0,
-      tooltipBehavior: TooltipBehavior(enable: true),
+      // Inverse surface (dark bubble in Light, light bubble in Dark) so the
+      // tooltip always stands out from the card it floats over.
+      tooltipBehavior: TooltipBehavior(
+        enable: true,
+        color: theme.canvasColor,
+        textStyle: TextStyle(color: theme.scaffoldBackgroundColor),
+        borderColor: seriesColor,
+        borderWidth: 1,
+      ),
       series: <CartesianSeries<Map<String, dynamic>, String>>[
         LineSeries<Map<String, dynamic>, String>(
           dataSource: provider.graphData,
           xValueMapper: (movie, _) => movie['label'],
           yValueMapper: (movie, _) => movie['value'],
-          dataLabelSettings: const DataLabelSettings(isVisible: true),
-          color: theme.primaryColor,
+          dataLabelSettings: DataLabelSettings(
+            isVisible: true,
+            textStyle: TextStyle(
+              color: theme.canvasColor,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          color: seriesColor,
           markerSettings: MarkerSettings(
             isVisible: true,
-            color: theme.primaryColor,
-            borderColor: theme.primaryColor,
+            color: seriesColor,
+            borderColor: seriesColor,
           ),
           width: 2.3,
         ),
@@ -811,7 +879,7 @@ class _TopMoviesLineGraphState extends State<TopMoviesLineGraph> {
               : theme.canvasColor.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isActive ? theme.primaryColor : theme.dividerColor,
+            color: isActive ? _accent(theme) : theme.dividerColor,
           ),
         ),
         child: Text(

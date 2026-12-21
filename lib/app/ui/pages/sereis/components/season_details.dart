@@ -320,23 +320,28 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
         Color statusColor;
         IconData statusIcon;
 
-        if (progressInfo != null && progressInfo.state == MultipartUploadState.uploading) {
+        if (progressInfo != null &&
+            progressInfo.state == MultipartUploadState.uploading) {
           statusLabel = "Uploading ${progressInfo.percentage.toInt()}%";
           statusColor = Colors.blue;
           statusIcon = Icons.cloud_upload_outlined;
-        } else if (progressInfo != null && progressInfo.state == MultipartUploadState.initiating) {
+        } else if (progressInfo != null &&
+            progressInfo.state == MultipartUploadState.initiating) {
           statusLabel = "Upload Initiated";
           statusColor = Colors.blue;
           statusIcon = Icons.hourglass_top_outlined;
-        } else if (progressInfo != null && progressInfo.state == MultipartUploadState.completing) {
+        } else if (progressInfo != null &&
+            progressInfo.state == MultipartUploadState.completing) {
           statusLabel = "Completing";
           statusColor = Colors.cyan;
           statusIcon = Icons.sync;
-        } else if (progressInfo != null && progressInfo.state == MultipartUploadState.paused) {
+        } else if (progressInfo != null &&
+            progressInfo.state == MultipartUploadState.paused) {
           statusLabel = "Paused";
           statusColor = Colors.amber;
           statusIcon = Icons.pause_circle_outline;
-        } else if (progressInfo != null && progressInfo.state == MultipartUploadState.failed) {
+        } else if (progressInfo != null &&
+            progressInfo.state == MultipartUploadState.failed) {
           statusLabel = "Failed";
           statusColor = Colors.redAccent;
           statusIcon = Icons.error_outline;
@@ -429,7 +434,8 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: theme.canvasColor.withValues(alpha: 0.75),
+                                color:
+                                    theme.canvasColor.withValues(alpha: 0.75),
                                 height: 1.35,
                               ),
                             ),
@@ -457,8 +463,8 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
                               ),
                               _metaChip(theme, Icons.timer_outlined,
                                   "${ep.runtime ?? 0} min"),
-                              _metaChip(
-                                  theme, Icons.visibility_outlined, "$views views"),
+                              _metaChip(theme, Icons.visibility_outlined,
+                                  "$views views"),
                             ],
                           ),
                         ],
@@ -830,7 +836,8 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
     );
   }
 
-  Widget _metaChip(ThemeData theme, IconData icon, String text, {Color? color}) {
+  Widget _metaChip(ThemeData theme, IconData icon, String text,
+      {Color? color}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -904,6 +911,7 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
       seriesId: widget.seriesId,
     );
     await provider.loadSeries(widget.seriesId);
+    if (!mounted) return;
 
     if (success) {
       setState(() {
@@ -1062,6 +1070,7 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
       episodeId,
       seriesId: widget.seriesId,
     );
+    if (!mounted) return;
     if (success) {
       setState(() {
         _episodes.removeWhere((e) => e.id == episodeId);

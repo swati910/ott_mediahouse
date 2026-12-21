@@ -19,14 +19,22 @@ class SetPercentageDialog extends StatefulWidget {
 
 class _SetPercentageDialogState extends State<SetPercentageDialog> {
   int _percentage = 50;
-  final TextEditingController _textController = TextEditingController(text: "50");
+  final TextEditingController _textController =
+      TextEditingController(text: "50");
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
-    // TODO: implement initState
     super.initState();
     // Safely parse the percentage
-    _percentage = int.tryParse(widget.content.mediaHouseIncentivePecentage?.toString() ?? '') ?? 50;
+    _percentage = int.tryParse(
+            widget.content.mediaHouseIncentivePecentage?.toString() ?? '') ??
+        50;
 
     // Sync the value to the text controller
     _textController.text = _percentage.toString();
@@ -63,7 +71,8 @@ class _SetPercentageDialogState extends State<SetPercentageDialog> {
               onChanged: (value) {
                 setState(() {
                   _percentage = value.toInt(); // Convert to int
-                  _textController.text = _percentage.toString(); // Sync with text field
+                  _textController.text =
+                      _percentage.toString(); // Sync with text field
                 });
               },
             ),
@@ -145,6 +154,7 @@ class _SetPercentageDialogState extends State<SetPercentageDialog> {
                       _percentage,
                       100 - _percentage,
                     );
+                    if (!context.mounted) return;
                     Navigator.pop(context, _percentage);
                   },
                   child: const Text("Set"),

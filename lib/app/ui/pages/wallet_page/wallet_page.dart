@@ -6,6 +6,7 @@ import 'package:media_house/app/core/utils/sharepreferences.dart';
 import 'package:media_house/app/provider/themeProvider.dart';
 import 'package:media_house/app/provider/wallet_provider.dart';
 import 'package:media_house/app/ui/pages/settlemet_page/weekly_settlement_report_page.dart';
+import 'package:media_house/app/ui/pages/wallet_page/components/wallet_colors.dart';
 import 'package:media_house/app/ui/pages/wallet_page/components/withdraw_dialog.dart';
 import 'package:media_house/data/models/response/production_house_wallet.dart';
 import 'package:media_house/domain/entities/mediaHouse.dart';
@@ -121,7 +122,7 @@ class _WalletPageState extends State<WalletPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.account_balance_wallet_outlined,
-                        color: theme.primaryColor, size: 30),
+                        color: walletAccent(theme), size: 30),
                     const SizedBox(width: 10),
                     Text('Wallet',
                         style: TextStyle(
@@ -146,7 +147,8 @@ class _WalletPageState extends State<WalletPage> {
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8)),
                       ),
-                      icon: const Icon(Icons.arrow_circle_up_outlined, size: 18),
+                      icon:
+                          const Icon(Icons.arrow_circle_up_outlined, size: 18),
                       label: const Text('Withdraw Amount',
                           style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
@@ -156,6 +158,7 @@ class _WalletPageState extends State<WalletPage> {
                               provider.isLoadingTransactions
                           ? null
                           : () => provider.load(refresh: true),
+                      color: theme.canvasColor,
                       icon: const Icon(Icons.refresh),
                     ),
                   ],
@@ -216,7 +219,8 @@ class _WalletPageState extends State<WalletPage> {
                   theme,
                   actionButton: value.availableBalance > 0
                       ? InkWell(
-                          onTap: () => _openWithdrawDialog(value.availableBalance),
+                          onTap: () =>
+                              _openWithdrawDialog(value.availableBalance),
                           borderRadius: BorderRadius.circular(6),
                           child: Container(
                             margin: const EdgeInsets.only(top: 8),
@@ -230,12 +234,12 @@ class _WalletPageState extends State<WalletPage> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(Icons.arrow_forward_rounded,
-                                    size: 13, color: theme.primaryColor),
+                                    size: 13, color: walletAccent(theme)),
                                 const SizedBox(width: 4),
                                 Text(
                                   'Withdraw',
                                   style: TextStyle(
-                                    color: theme.primaryColor,
+                                    color: walletAccent(theme),
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
                                   ),
@@ -249,18 +253,27 @@ class _WalletPageState extends State<WalletPage> {
               ),
               SizedBox(
                 width: width,
-                child: _summaryCard('Total Credited',
-                    _currency(value.totalCreditedAmount), Icons.add_circle_outline, theme),
-              ),
-              SizedBox(
-                width: width,
-                child: _summaryCard('Total Debited',
-                    _currency(value.totalDebitedAmount), Icons.remove_circle_outline, theme),
+                child: _summaryCard(
+                    'Total Credited',
+                    _currency(value.totalCreditedAmount),
+                    Icons.add_circle_outline,
+                    theme,
+                    iconColor: walletCredit(theme)),
               ),
               SizedBox(
                 width: width,
                 child: _summaryCard(
-                    'Held Amount', _currency(value.heldAmount), Icons.lock_clock_outlined, theme),
+                    'Total Debited',
+                    _currency(value.totalDebitedAmount),
+                    Icons.remove_circle_outline,
+                    theme,
+                    iconColor: walletDebit(theme)),
+              ),
+              SizedBox(
+                width: width,
+                child: _summaryCard('Held Amount', _currency(value.heldAmount),
+                    Icons.lock_clock_outlined, theme,
+                    iconColor: walletWarning(theme)),
               ),
               SizedBox(
                 width: width,
@@ -293,7 +306,9 @@ class _WalletPageState extends State<WalletPage> {
     IconData icon,
     ThemeData theme, {
     Widget? actionButton,
+    Color? iconColor,
   }) {
+    final tint = iconColor ?? walletAccent(theme);
     return Container(
       constraints: const BoxConstraints(minHeight: 112),
       padding: const EdgeInsets.all(16),
@@ -306,7 +321,14 @@ class _WalletPageState extends State<WalletPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Icon(icon, color: theme.primaryColor),
+            Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: tint.withValues(alpha: .14),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: tint, size: 22),
+            ),
             if (actionButton != null) actionButton,
           ],
         ),
@@ -333,6 +355,8 @@ class _WalletPageState extends State<WalletPage> {
       color: theme.cardColor,
       child: ExpansionTile(
         initiallyExpanded: true,
+        iconColor: walletAccent(theme),
+        collapsedIconColor: theme.canvasColor.withValues(alpha: .7),
         title: Text('Transaction filters',
             style: TextStyle(
                 color: theme.canvasColor, fontWeight: FontWeight.w600)),
@@ -357,9 +381,12 @@ class _WalletPageState extends State<WalletPage> {
                       (value) => setState(() => _status = value), theme)),
               SizedBox(
                   width: width,
-                  child: _dropdown('Credit or debit', _entryType,
+                  child: _dropdown(
+                      'Credit or debit',
+                      _entryType,
                       const ['CREDIT', 'DEBIT'],
-                      (value) => setState(() => _entryType = value), theme)),
+                      (value) => setState(() => _entryType = value),
+                      theme)),
               SizedBox(
                   width: width,
                   child: _dateField('From date', _fromDate,
@@ -393,6 +420,8 @@ class _WalletPageState extends State<WalletPage> {
               onPressed: provider.isLoadingTransactions
                   ? null
                   : () => _reset(provider),
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: walletAccent(theme)),
               icon: const Icon(Icons.restart_alt),
               label: const Text('Reset Filter'),
             ),
@@ -403,6 +432,8 @@ class _WalletPageState extends State<WalletPage> {
                       _search.clear();
                       _apply(provider);
                     },
+              style: TextButton.styleFrom(
+                  foregroundColor: walletAccent(theme)),
               icon: const Icon(Icons.clear),
               label: const Text('Clear Search'),
             ),
@@ -429,7 +460,7 @@ class _WalletPageState extends State<WalletPage> {
             color: theme.cardColor, borderRadius: BorderRadius.circular(14)),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.receipt_long_outlined,
-              size: 44, color: theme.canvasColor.withValues(alpha: .45)),
+              size: 44, color: walletNeutralIcon(theme)),
           const SizedBox(height: 10),
           Text('No wallet transactions found.',
               style: TextStyle(color: theme.canvasColor)),
@@ -449,8 +480,8 @@ class _WalletPageState extends State<WalletPage> {
                         fontSize: 18,
                         fontWeight: FontWeight.bold))),
             Text('${provider.totalElements} records',
-                style: TextStyle(
-                    color: theme.canvasColor.withValues(alpha: .65))),
+                style:
+                    TextStyle(color: theme.canvasColor.withValues(alpha: .65))),
           ]),
           const SizedBox(height: 12),
           SingleChildScrollView(
@@ -486,20 +517,21 @@ class _WalletPageState extends State<WalletPage> {
                               item.creditAmount > 0
                                   ? '+${_currency(item.creditAmount)}'
                                   : '-',
-                              style: const TextStyle(color: Colors.green))),
+                              style: TextStyle(color: walletCredit(theme)))),
                           DataCell(Text(
                               item.debitAmount > 0
                                   ? '-${_currency(item.debitAmount)}'
                                   : '-',
-                              style: const TextStyle(color: Colors.red))),
+                              style: TextStyle(color: walletDebit(theme)))),
                           DataCell(Text(_currency(item.balanceAfter))),
                           DataCell(Text(item.settlementReference ??
                               item.settlementId?.toString() ??
                               '-')),
-                          DataCell(_statusBadge(item.status)),
+                          DataCell(_statusBadge(item.status, theme)),
                           DataCell(IconButton(
                               tooltip: 'View details',
                               onPressed: () => _details(item, theme),
+                              color: theme.canvasColor.withValues(alpha: .7),
                               icon: const Icon(Icons.visibility_outlined))),
                         ],
                       ))
@@ -510,9 +542,10 @@ class _WalletPageState extends State<WalletPage> {
           Row(mainAxisAlignment: MainAxisAlignment.end, children: [
             DropdownButton<int>(
               value: provider.size,
+              dropdownColor: theme.cardColor,
               items: const [10, 20, 50]
-                  .map((value) =>
-                      DropdownMenuItem(value: value, child: Text('$value rows')))
+                  .map((value) => DropdownMenuItem(
+                      value: value, child: Text('$value rows')))
                   .toList(),
               onChanged: (value) {
                 if (value != null) provider.changePageSize(value);
@@ -522,9 +555,11 @@ class _WalletPageState extends State<WalletPage> {
             Text('Page ${provider.page + 1} of ${provider.totalPages}'),
             IconButton(
                 onPressed: provider.first ? null : provider.previousPage,
+                color: theme.canvasColor,
                 icon: const Icon(Icons.chevron_left)),
             IconButton(
                 onPressed: provider.last ? null : provider.nextPage,
+                color: theme.canvasColor,
                 icon: const Icon(Icons.chevron_right)),
           ]),
         ]),
@@ -585,24 +620,32 @@ class _WalletPageState extends State<WalletPage> {
               children: [
                 _detail('Transaction ID', '${item.walletTransactionId}', theme),
                 _detail('Reference', item.transactionReference, theme),
-                _detail('Production house',
-                    item.productionHouseName ?? '${item.productionHouseId}', theme),
+                _detail(
+                    'Production house',
+                    item.productionHouseName ?? '${item.productionHouseId}',
+                    theme),
                 _detail('Type', _label(item.transactionType), theme),
                 _detail('Date', _dateTime(item.transactionDate), theme),
-                _detail('Credit',
-                    item.creditAmount > 0 ? _currency(item.creditAmount) : '-', theme),
-                _detail('Debit',
-                    item.debitAmount > 0 ? _currency(item.debitAmount) : '-', theme),
+                _detail(
+                    'Credit',
+                    item.creditAmount > 0 ? _currency(item.creditAmount) : '-',
+                    theme),
+                _detail(
+                    'Debit',
+                    item.debitAmount > 0 ? _currency(item.debitAmount) : '-',
+                    theme),
                 _detail('Balance before', _currency(item.balanceBefore), theme),
                 _detail('Balance after', _currency(item.balanceAfter), theme),
                 _detail('Status', item.status, theme),
                 _detail('Description', item.description, theme),
-                _detail('Settlement ID', item.settlementId?.toString() ?? '-', theme),
-                _detail('Settlement reference',
-                    item.settlementReference ?? '-', theme),
-                _detail('Settlement period', item.settlementPeriod ?? '-', theme),
-                _detail('Wallet credit date',
-                    _dateTime(item.walletCreditDate), theme),
+                _detail('Settlement ID', item.settlementId?.toString() ?? '-',
+                    theme),
+                _detail('Settlement reference', item.settlementReference ?? '-',
+                    theme),
+                _detail(
+                    'Settlement period', item.settlementPeriod ?? '-', theme),
+                _detail('Wallet credit date', _dateTime(item.walletCreditDate),
+                    theme),
               ],
             ),
           ),
@@ -622,6 +665,8 @@ class _WalletPageState extends State<WalletPage> {
                   ),
                 );
               },
+              style: TextButton.styleFrom(
+                  foregroundColor: walletAccent(theme)),
               icon: const Icon(Icons.open_in_new),
               label: const Text('View Settlement Details'),
             ),
@@ -652,11 +697,12 @@ class _WalletPageState extends State<WalletPage> {
           {bool number = false}) =>
       TextField(
         controller: controller,
-        keyboardType:
-            number ? const TextInputType.numberWithOptions(decimal: true) : null,
+        keyboardType: number
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : null,
         decoration: InputDecoration(
             labelText: label,
-            prefixIcon: Icon(icon),
+            prefixIcon: Icon(icon, color: walletNeutralIcon(theme)),
             border: const OutlineInputBorder()),
       );
 
@@ -665,8 +711,9 @@ class _WalletPageState extends State<WalletPage> {
       DropdownButtonFormField<String>(
         initialValue: value,
         isExpanded: true,
-        decoration:
-            InputDecoration(labelText: label, border: const OutlineInputBorder()),
+        dropdownColor: theme.cardColor,
+        decoration: InputDecoration(
+            labelText: label, border: const OutlineInputBorder()),
         items: values
             .map((item) =>
                 DropdownMenuItem(value: item, child: Text(_label(item))))
@@ -689,9 +736,12 @@ class _WalletPageState extends State<WalletPage> {
         child: InputDecorator(
           decoration: InputDecoration(
               labelText: label,
-              prefixIcon: const Icon(Icons.calendar_today_outlined),
+              prefixIcon: Icon(Icons.calendar_today_outlined,
+                  color: walletNeutralIcon(theme)),
               border: const OutlineInputBorder()),
-          child: Text(value == null ? 'Any date' : DateFormat('dd MMM yyyy').format(value)),
+          child: Text(value == null
+              ? 'Any date'
+              : DateFormat('dd MMM yyyy').format(value)),
         ),
       );
 
@@ -702,27 +752,31 @@ class _WalletPageState extends State<WalletPage> {
         decoration: BoxDecoration(
             color: theme.cardColor, borderRadius: BorderRadius.circular(14)),
         child: Row(children: [
-          const Icon(Icons.error_outline, color: Colors.red),
+          Icon(Icons.error_outline, color: walletDebit(theme)),
           const SizedBox(width: 12),
           Expanded(
               child: Text(message, style: TextStyle(color: theme.canvasColor))),
-          TextButton(onPressed: retry, child: const Text('Retry')),
+          TextButton(
+              onPressed: retry,
+              style:
+                  TextButton.styleFrom(foregroundColor: walletAccent(theme)),
+              child: const Text('Retry')),
         ]),
       );
 
-  Widget _meta(String label, String value, ThemeData theme) => Text(
-      '$label: $value',
-      style: TextStyle(color: theme.canvasColor.withValues(alpha: .7)));
+  Widget _meta(String label, String value, ThemeData theme) =>
+      Text('$label: $value',
+          style: TextStyle(color: theme.canvasColor.withValues(alpha: .7)));
 
-  Widget _statusBadge(String status) {
+  Widget _statusBadge(String status, ThemeData theme) {
     final normalized = status.toUpperCase();
     final color = normalized == 'COMPLETED' || normalized.contains('CREDITED')
-        ? Colors.green
+        ? walletCredit(theme)
         : normalized == 'FAILED' ||
                 normalized == 'CANCELLED' ||
                 normalized == 'REVERSED'
-            ? Colors.red
-            : Colors.orange;
+            ? walletDebit(theme)
+            : walletWarning(theme);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
@@ -766,7 +820,8 @@ class _WalletPageState extends State<WalletPage> {
             children: [
               Row(
                 children: [
-                  Icon(Icons.movie_filter_outlined, color: theme.primaryColor, size: 24),
+                  Icon(Icons.movie_filter_outlined,
+                      color: walletAccent(theme), size: 24),
                   const SizedBox(width: 8),
                   Text(
                     'Movie Revenue Transactions',
@@ -780,7 +835,8 @@ class _WalletPageState extends State<WalletPage> {
               ),
               if (list.isNotEmpty)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: theme.primaryColor.withValues(alpha: .12),
                     borderRadius: BorderRadius.circular(20),
@@ -790,7 +846,7 @@ class _WalletPageState extends State<WalletPage> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
-                      color: theme.primaryColor,
+                      color: walletAccent(theme),
                     ),
                   ),
                 ),
@@ -818,7 +874,8 @@ class _WalletPageState extends State<WalletPage> {
               child: Center(
                 child: Text(
                   'No movie transactions recorded yet.',
-                  style: TextStyle(color: theme.canvasColor.withValues(alpha: .6)),
+                  style:
+                      TextStyle(color: theme.canvasColor.withValues(alpha: .6)),
                 ),
               ),
             )
@@ -828,7 +885,8 @@ class _WalletPageState extends State<WalletPage> {
               physics: const NeverScrollableScrollPhysics(),
               itemCount: list.length,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, index) => _movieTransactionCard(list[index], theme),
+              itemBuilder: (context, index) =>
+                  _movieTransactionCard(list[index], theme),
             ),
         ],
       ),
@@ -852,19 +910,21 @@ class _WalletPageState extends State<WalletPage> {
               Expanded(
                 child: Row(
                   children: [
-                    const Icon(Icons.movie_outlined, size: 18, color: Colors.blueGrey),
+                    Icon(Icons.movie_outlined,
+                        size: 18, color: walletNeutralIcon(theme)),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         txn.movieTitle ?? 'Movie #${txn.movieId ?? ""}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
                 ),
               ),
-              _statusBadge(txn.status ?? 'PENDING'),
+              _statusBadge(txn.status ?? 'PENDING', theme),
             ],
           ),
           const SizedBox(height: 4),
@@ -882,16 +942,18 @@ class _WalletPageState extends State<WalletPage> {
             spacing: 16,
             runSpacing: 8,
             children: [
-              _metricText('Customer Paid', _currency(txn.customerPayment), theme),
+              _metricText(
+                  'Customer Paid', _currency(txn.customerPayment), theme),
               _metricText('Base Amount', _currency(txn.baseAmount), theme),
               _metricText('GST', _currency(txn.gstAmount), theme),
               _metricText('Gateway Fee', _currency(txn.gatewayFee), theme),
-              _metricText('Admin Share', _currency(txn.adminRevenueShare), theme),
+              _metricText(
+                  'Admin Share', _currency(txn.adminRevenueShare), theme),
               _metricText(
                 'Production House Share',
                 _currency(txn.mediaHouseRevenueShare),
                 theme,
-                highlightColor: Colors.green.shade600,
+                highlightColor: walletCredit(theme),
               ),
             ],
           ),
@@ -900,7 +962,8 @@ class _WalletPageState extends State<WalletPage> {
     );
   }
 
-  Widget _metricText(String label, String value, ThemeData theme, {Color? highlightColor}) {
+  Widget _metricText(String label, String value, ThemeData theme,
+      {Color? highlightColor}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -929,5 +992,4 @@ class _WalletPageState extends State<WalletPage> {
     final dt = DateTime.fromMillisecondsSinceEpoch(epochMs);
     return DateFormat('dd MMM yyyy').format(dt);
   }
-
 }

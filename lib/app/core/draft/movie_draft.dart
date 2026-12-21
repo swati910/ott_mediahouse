@@ -49,7 +49,8 @@ class MediaVariantDraft {
 
 class MovieDraft {
   final String draftId;
-  final String formType; // uploadMovie, editMovie, uploadShortFilm, uploadSeries, uploadTrailer, uploadTeaser
+  final String
+      formType; // uploadMovie, editMovie, uploadShortFilm, uploadSeries, uploadTrailer, uploadTeaser
   final int mediaHouseId;
   final String userId;
   final String title;
@@ -287,7 +288,8 @@ class MovieDraft {
       });
     }
     if (posterUrl != null || bannerUrl != null) {
-      final langKey = (language != null && language.isNotEmpty) ? language : 'Default';
+      final langKey =
+          (language != null && language.isNotEmpty) ? language : 'Default';
       final current = Map<String, String>.from(result[langKey] ?? {});
       if (posterUrl != null) current['posterUrl'] = posterUrl;
       if (bannerUrl != null) current['bannerUrl'] = bannerUrl;
@@ -310,7 +312,8 @@ class MovieDraft {
 
   // Convenience getters
   String get id => draftId;
-  bool get isEdit => (contentId != null && contentId! > 0) || formType.startsWith('edit');
+  bool get isEdit =>
+      (contentId != null && contentId! > 0) || formType.startsWith('edit');
   String get genre => selectedGenres.isNotEmpty ? selectedGenres.first : '';
   List<Map<String, dynamic>> get castDetails => castList;
   List<Map<String, dynamic>> get crewDetails => crewList;
@@ -368,16 +371,16 @@ class MovieDraft {
       fileSize: primaryFileSize ?? 0,
       uploadId: primaryUploadId,
       completedParts: primaryCompletedETags?.keys.toList() ?? [],
-      partEtags: primaryCompletedETags
-              ?.map((k, v) => MapEntry(k.toString(), v)) ??
-          {},
+      partEtags:
+          primaryCompletedETags?.map((k, v) => MapEntry(k.toString(), v)) ?? {},
       uploadStatus: uploadStatus,
       failureReason: uploadErrorMessage,
     );
   }
 
   MediaVariantDraft? get teaserMetadata {
-    if (teaserFileName == null && (teaserFileSize == null || teaserFileSize == 0)) {
+    if (teaserFileName == null &&
+        (teaserFileSize == null || teaserFileSize == 0)) {
       return null;
     }
     return MediaVariantDraft(
@@ -388,7 +391,8 @@ class MovieDraft {
   }
 
   MediaVariantDraft? get trailerMetadata {
-    if (trailerFileName == null && (trailerFileSize == null || trailerFileSize == 0)) {
+    if (trailerFileName == null &&
+        (trailerFileSize == null || trailerFileSize == 0)) {
       return null;
     }
     return MediaVariantDraft(
@@ -695,7 +699,8 @@ class MovieDraft {
     final jsonPoster = json['posterUrl']?.toString();
     final jsonBanner = json['bannerUrl']?.toString();
     if (jsonPoster != null || jsonBanner != null) {
-      final defaultVariant = Map<String, String>.from(parsedVariants['Default'] ?? {});
+      final defaultVariant =
+          Map<String, String>.from(parsedVariants['Default'] ?? {});
       if (jsonPoster != null) defaultVariant['posterUrl'] = jsonPoster;
       if (jsonBanner != null) defaultVariant['bannerUrl'] = jsonBanner;
       parsedVariants['Default'] = defaultVariant;
@@ -766,7 +771,8 @@ class MovieDraft {
       draftId: json['id']?.toString() ?? json['draftId']?.toString() ?? '',
       formType: formType,
       mediaHouseId: int.tryParse(json['mediaHouseId']?.toString() ?? '0') ?? 0,
-      userId: json['userId']?.toString() ?? json['createdUserId']?.toString() ?? '',
+      userId:
+          json['userId']?.toString() ?? json['createdUserId']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
       synopsis: json['synopsis']?.toString() ?? '',
@@ -800,8 +806,7 @@ class MovieDraft {
       isDownloadable: json['isDownloadable'] ?? true,
       isPaid: json['isPaid'] == true,
       registrationFeePaid: json['registrationFeePaid']?.toString() ?? 'N',
-      registrationFeeDetails:
-          json['registrationFeeDetails']?.toString() ?? '',
+      registrationFeeDetails: json['registrationFeeDetails']?.toString() ?? '',
       registrationPaymentId: json['registrationPaymentId']?.toString() ?? '',
       registrationPaymentDate:
           json['registrationPaymentDate']?.toString() ?? '',
@@ -833,26 +838,29 @@ class MovieDraft {
           const [],
       primaryUploadTaskId: json['primaryUploadTaskId']?.toString(),
       primaryUploadSessionId: json['primaryUploadSessionId'],
-      primaryUploadId: parsedMainMedia?.uploadId ?? json['primaryUploadId']?.toString(),
+      primaryUploadId:
+          parsedMainMedia?.uploadId ?? json['primaryUploadId']?.toString(),
       primaryS3Key: json['primaryS3Key']?.toString(),
-      primaryPartSize:
-          int.tryParse(json['primaryPartSize']?.toString() ?? '0'),
+      primaryPartSize: int.tryParse(json['primaryPartSize']?.toString() ?? '0'),
       primaryTotalParts:
           int.tryParse(json['primaryTotalParts']?.toString() ?? '0'),
       primaryCompletedETags: parsedETags,
-      primaryFileName: parsedMainMedia?.fileName ?? json['primaryFileName']?.toString(),
+      primaryFileName:
+          parsedMainMedia?.fileName ?? json['primaryFileName']?.toString(),
       primaryFileSize: parsedMainMedia?.fileSize ??
           int.tryParse(json['primaryFileSize']?.toString() ?? '0'),
       primaryFileType: json['primaryFileType']?.toString(),
       primaryFileLastModified:
           int.tryParse(json['primaryFileLastModified']?.toString() ?? ''),
-      teaserFileName: parsedTeaserMedia?.fileName ?? json['teaserFileName']?.toString(),
+      teaserFileName:
+          parsedTeaserMedia?.fileName ?? json['teaserFileName']?.toString(),
       teaserFileSize: parsedTeaserMedia?.fileSize ??
           int.tryParse(json['teaserFileSize']?.toString() ?? '0'),
       teaserFileType: json['teaserFileType']?.toString(),
       teaserFileLastModified:
           int.tryParse(json['teaserFileLastModified']?.toString() ?? ''),
-      trailerFileName: parsedTrailerMedia?.fileName ?? json['trailerFileName']?.toString(),
+      trailerFileName:
+          parsedTrailerMedia?.fileName ?? json['trailerFileName']?.toString(),
       trailerFileSize: parsedTrailerMedia?.fileSize ??
           int.tryParse(json['trailerFileSize']?.toString() ?? '0'),
       trailerFileType: json['trailerFileType']?.toString(),

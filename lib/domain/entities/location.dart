@@ -11,14 +11,14 @@ class Location {
 
   Location(
       {this.id,
-        this.country,
-        this.state,
-        this.district,
-        this.taluka,
-        this.city,
-        this.area,
-        this.pincode,
-        this.officeBuilding});
+      this.country,
+      this.state,
+      this.district,
+      this.taluka,
+      this.city,
+      this.area,
+      this.pincode,
+      this.officeBuilding});
 
   Location.fromJson(Map<String, dynamic> json) {
     id = json['id'];

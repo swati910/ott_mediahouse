@@ -107,7 +107,8 @@ class SeriesProvider extends ChangeNotifier {
   }
 
   html.File? getEpisodeSelectedFile(String taskId) =>
-      _episodeSelectedFiles[taskId] ?? (taskId == 'new_episode' ? episodeSelectedFile : null);
+      _episodeSelectedFiles[taskId] ??
+      (taskId == 'new_episode' ? episodeSelectedFile : null);
 
   Future<void> startEpisodeMultipartUpload({
     required html.File file,
@@ -189,7 +190,8 @@ class SeriesProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> resumeEpisodeMultipartUpload(String taskId, {html.File? file}) async {
+  Future<void> resumeEpisodeMultipartUpload(String taskId,
+      {html.File? file}) async {
     final info = _episodeUploadProgressInfo[taskId];
     if (info != null) {
       _episodeUploadProgressInfo[taskId] =
@@ -197,14 +199,16 @@ class SeriesProvider extends ChangeNotifier {
       notifyListeners();
     }
     final task = _episodeUploadTasks[taskId];
-    final targetFile = file ?? _episodeSelectedFiles[taskId] ?? episodeSelectedFile;
+    final targetFile =
+        file ?? _episodeSelectedFiles[taskId] ?? episodeSelectedFile;
     if (task != null && targetFile != null) {
       task.updateFileHandle(targetFile);
       await task.startOrResume(reselectedFile: targetFile);
     }
   }
 
-  Future<void> retryEpisodeMultipartUpload(String taskId, {html.File? file}) async {
+  Future<void> retryEpisodeMultipartUpload(String taskId,
+      {html.File? file}) async {
     final info = _episodeUploadProgressInfo[taskId];
     if (info != null) {
       _episodeUploadProgressInfo[taskId] =
@@ -212,7 +216,8 @@ class SeriesProvider extends ChangeNotifier {
       notifyListeners();
     }
     final task = _episodeUploadTasks[taskId];
-    final targetFile = file ?? _episodeSelectedFiles[taskId] ?? episodeSelectedFile;
+    final targetFile =
+        file ?? _episodeSelectedFiles[taskId] ?? episodeSelectedFile;
     if (task != null && targetFile != null) {
       task.updateFileHandle(targetFile);
       await task.startOrResume(reselectedFile: targetFile);
@@ -245,12 +250,15 @@ class SeriesProvider extends ChangeNotifier {
       }
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Upload cancelled successfully.", isSuccess: true);
+        CustomToast.show(context, "Upload cancelled successfully.",
+            isSuccess: true);
       }
     } else {
       notifyListeners();
       if (context != null && context.mounted) {
-        CustomToast.show(context, "Unable to cancel the upload. Please try again.", isSuccess: false);
+        CustomToast.show(
+            context, "Unable to cancel the upload. Please try again.",
+            isSuccess: false);
       }
     }
     return success;
@@ -1359,7 +1367,8 @@ Error Message: ${response.body}
           final dataMap = decoded is Map<String, dynamic>
               ? (decoded['data'] ?? decoded)
               : <String, dynamic>{};
-          final epId = dataMap['id'] ?? dataMap['contentId'] ?? dataMap['episodeId'];
+          final epId =
+              dataMap['id'] ?? dataMap['contentId'] ?? dataMap['episodeId'];
           if (epId != null) {
             final fileToUpload = episodeSelectedFile!;
             final currentProgress = _episodeUploadProgressInfo['new_episode'];

@@ -1,9 +1,9 @@
 class ApiConstant {
-  static const String baseUrl = "https://filmytell.com/ott/";
-  // static const String baseUrl =
-  //     "http://ec2-13-201-27-141.ap-south-1.compute.amazonaws.com:8080/ott/";
+  // static const String baseUrl = "https://filmytell.com/ott/";
+  static const String baseUrl =
+      "http://ec2-13-201-27-141.ap-south-1.compute.amazonaws.com:8080/ott/";
   static const String signedPlaybackUrl =
-      "${baseUrl}anti-piracy/playback/signed-url";
+      "${baseUrl}media-house/anti-piracy/playback/signed-url";
 
   static String twoStepLogin = "${baseUrl}auth/two-step/login";
   static String twoStepVerifyOtp = "${baseUrl}auth/two-step/verify-otp";
@@ -121,6 +121,8 @@ class ApiConstant {
   static String saveVideo = '${baseUrl}api/addContent';
   static String saveCast = '${baseUrl}api/saveCast';
   static String updateCast = '${baseUrl}api/Cast/Update';
+  static String deleteCastById(int castId) =>
+      '${baseUrl}api/deleteCastBy/$castId';
   static String getCastByContentId(int contentId) =>
       "${baseUrl}api/Cast/getByContentId?contentId=$contentId";
   static String getCastByShortId(int shortId) =>
@@ -656,6 +658,8 @@ class ApiConstant {
     int? contentId,
     String? startDate,
     String? endDate,
+    String? fromDate,
+    String? toDate,
   }) {
     final params = <String, String>{};
     if (contentId != null) params['contentId'] = '$contentId';
@@ -664,6 +668,13 @@ class ApiConstant {
     }
     if (endDate != null && endDate.trim().isNotEmpty) {
       params['endDate'] = endDate.trim();
+    }
+    // Date filter names documented for this endpoint (yyyy-MM-dd).
+    if (fromDate != null && fromDate.trim().isNotEmpty) {
+      params['fromDate'] = fromDate.trim();
+    }
+    if (toDate != null && toDate.trim().isNotEmpty) {
+      params['toDate'] = toDate.trim();
     }
     final query = params.isEmpty
         ? ''
@@ -703,41 +714,10 @@ class ApiConstant {
     return "${baseUrl}api/contentList/getUsersByContentId?$query";
   }
 
-  static String audienceLocationWise({
-    required int contentId,
-    String? fromDate,
-    String? toDate,
-  }) {
-    final params = <String, String>{'contentId': '$contentId'};
-    if (fromDate != null && fromDate.trim().isNotEmpty) {
-      params['fromDate'] = fromDate.trim();
-    }
-    if (toDate != null && toDate.trim().isNotEmpty) {
-      params['toDate'] = toDate.trim();
-    }
-    final query = params.entries
-        .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}')
-        .join('&');
-    return "${baseUrl}ott/admin/analytics/location-wise?$query";
-  }
-
-  static String audienceAgeWise({
-    required int contentId,
-    String? fromDate,
-    String? toDate,
-  }) {
-    final params = <String, String>{'contentId': '$contentId'};
-    if (fromDate != null && fromDate.trim().isNotEmpty) {
-      params['fromDate'] = fromDate.trim();
-    }
-    if (toDate != null && toDate.trim().isNotEmpty) {
-      params['toDate'] = toDate.trim();
-    }
-    final query = params.entries
-        .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}')
-        .join('&');
-    return "${baseUrl}ott/admin/analytics/age-wise-views?$query";
-  }
+  // Location-wise and age-wise audience/revenue analytics are only exposed
+  // by the admin analytics API (`/ott/admin/analytics/...`), which must not
+  // be called with Production House credentials. No Production House
+  // endpoint exists yet; see MovieRevenueAnalyticsSection.
 
   //shorts
   static String shortsByMediaHouse(
@@ -816,6 +796,8 @@ class ApiConstant {
   static String createShortPart = "${baseUrl}api/short-parts";
 
   static deletePart(partId) => "${baseUrl}api/short-parts/$partId";
+  static String shortPartById(dynamic partId) =>
+      "${baseUrl}api/short-parts/$partId";
 
   static String saveSeries = '${baseUrl}series/createSeries';
   static String seriesDetails(seriesId) => "${baseUrl}series/$seriesId/details";
@@ -827,4 +809,42 @@ class ApiConstant {
       "${baseUrl}series/episode/$episodeId/update";
   static String deleteEpisode(dynamic episodeId) =>
       "${baseUrl}series/episode/$episodeId/delete";
+
+  // Revenue Management (backend revenue report endpoints). The production
+  // house id is always added by ProductionHouseRevenueService from the
+  // logged-in session, never from user input.
+  static const String revenueByProductionHouse =
+      "${baseUrl}api/admin/revenue/by-production-house";
+  static const String revenueByContentType =
+      "${baseUrl}api/admin/revenue/by-content-type";
+  static String revenueByContent(int contentId) =>
+      "${baseUrl}api/admin/revenue/by-content/$contentId";
+
+  // Mini Series Media House analytics (mini-series-media-house-analytics-
+  // controller). Owner-authorized: the backend scopes every call to the
+  // production house in the JWT. All are GET; query parameters are added by
+  // MiniSeriesAnalyticsService.
+  static String _miniSeriesAnalytics(int miniSeriesId) =>
+      "${baseUrl}api/media-house/mini-series/$miniSeriesId";
+  static String miniSeriesRevenueSummary(int miniSeriesId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/revenue-summary";
+  static String miniSeriesRevenueChart(int miniSeriesId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/revenue-chart";
+  static String miniSeriesEpisodeAnalytics(int miniSeriesId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/episodes/analytics";
+  static String miniSeriesEpisodeBuyers(int miniSeriesId, int episodeId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/episodes/$episodeId/buyers";
+  static String miniSeriesEpisodePurchases(int miniSeriesId, int episodeId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/episodes/$episodeId/purchases";
+  static String miniSeriesBuyers(int miniSeriesId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/buyers";
+  static String miniSeriesBuyerPurchaseHistory(
+          int miniSeriesId, int customerId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/buyers/$customerId/purchase-history";
+  static String miniSeriesGiftPurchases(int miniSeriesId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/gift-purchases";
+  static String miniSeriesLikedUsers(int miniSeriesId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/liked-users";
+  static String miniSeriesSettlementDetails(int miniSeriesId) =>
+      "${_miniSeriesAnalytics(miniSeriesId)}/settlement-details";
 }

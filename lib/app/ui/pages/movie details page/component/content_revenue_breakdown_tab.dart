@@ -107,8 +107,10 @@ class _ContentRevenueBreakdownTabState
         final prodGross = breakdown.productionGross ?? 0.0;
         final tds = breakdown.tds ?? 0.0;
         final payout = breakdown.payoutFee ?? 0.0;
-        final finalNet = breakdown.finalNetRevenue ?? (prodGross - tds - payout);
-        final purchases = breakdown.totalPurchases ?? widget.movie.totalPurchase ?? 0;
+        final finalNet =
+            breakdown.finalNetRevenue ?? (prodGross - tds - payout);
+        final purchases =
+            breakdown.totalPurchases ?? widget.movie.totalPurchase ?? 0;
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -198,7 +200,8 @@ class _ContentRevenueBreakdownTabState
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF10B981).withValues(alpha: 0.15),
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Text(
@@ -316,12 +319,15 @@ class _ContentRevenueBreakdownTabState
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: isDark ? Colors.white60 : Colors.black54,
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: isDark ? Colors.white60 : Colors.black54,
+                  ),
                 ),
               ),
               Container(
@@ -393,8 +399,9 @@ class _ContentRevenueBreakdownTabState
                   title,
                   style: TextStyle(
                     fontSize: isFinal ? 15 : 13,
-                    fontWeight:
-                        (isBold || isFinal || isHighlight) ? FontWeight.bold : FontWeight.w600,
+                    fontWeight: (isBold || isFinal || isHighlight)
+                        ? FontWeight.bold
+                        : FontWeight.w600,
                     color: isFinal
                         ? const Color(0xFF10B981)
                         : (isDark ? Colors.white : Colors.black87),
@@ -418,8 +425,9 @@ class _ContentRevenueBreakdownTabState
                 : CurrencyFormatter.format(amount),
             style: TextStyle(
               fontSize: isFinal ? 17 : 14,
-              fontWeight:
-                  (isBold || isFinal || isHighlight) ? FontWeight.w800 : FontWeight.w600,
+              fontWeight: (isBold || isFinal || isHighlight)
+                  ? FontWeight.w800
+                  : FontWeight.w600,
               color: amountColor,
             ),
           ),

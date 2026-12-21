@@ -120,8 +120,8 @@ class _EditSeasonDialogState extends State<EditSeasonDialog> {
                                     .withValues(alpha: 0.35),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color:
-                                      theme.dividerColor.withValues(alpha: 0.35),
+                                  color: theme.dividerColor
+                                      .withValues(alpha: 0.35),
                                 ),
                               ),
                               child: Text(
@@ -259,11 +259,11 @@ class _EditSeasonDialogState extends State<EditSeasonDialog> {
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
-    final releaseDateValue = widget.season.releaseDate != null &&
-            widget.season.releaseDate! > 0
-        ? DateTime.fromMillisecondsSinceEpoch(widget.season.releaseDate!)
-            .toIso8601String()
-        : null;
+    final releaseDateValue =
+        widget.season.releaseDate != null && widget.season.releaseDate! > 0
+            ? DateTime.fromMillisecondsSinceEpoch(widget.season.releaseDate!)
+                .toIso8601String()
+            : null;
     final body = <String, dynamic>{
       "amount": _amountCtrl.text.trim(),
       "title": widget.season.title ?? '',

@@ -35,7 +35,7 @@ class MovieCardHorizontal extends StatelessWidget {
           border: Border.all(
             color: isRejected
                 ? const Color(0xFFD14343).withValues(alpha: 0.55)
-                : Colors.grey.shade300,
+                : theme.canvasColor.withValues(alpha: 0.12),
             width: isRejected ? 1.0 : 0.6,
           ),
         ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:media_house/app/ui/pages/shorts/components/mini_series_detail_widgets.dart' show miniSeriesCoins;
 import 'package:media_house/app/provider/shorts_provider.dart';
 import 'package:media_house/app/provider/themeProvider.dart';
 import 'package:media_house/app/provider/videoProvider.dart';
@@ -29,13 +30,17 @@ class _AllContentPageState extends State<AllContentPage> {
   late final ScrollController _scrollController;
 
   String _selectedStatus = "ALL";
-  String _selectedType = "MOVIE";
+  /// Opens on All Content (type=ALL).
+  String _selectedType = ContentTypeValue.all;
   String _searchQuery = "";
   bool _isInitialLoading = true;
   String? _errorMessage;
   DateTime? _startDate;
   DateTime? _endDate;
   static const String _miniSeriesType = "MINI_SERIES";
+
+  /// "All Content": sent to the content API as type=ALL.
+  static const String _allContentType = ContentTypeValue.all;
   List<MovieDraft> _drafts = [];
 
   bool get _isMiniSeriesSelected => _selectedType == _miniSeriesType;
@@ -84,6 +89,7 @@ class _AllContentPageState extends State<AllContentPage> {
       if (_selectedStatus == "DRAFT") {
         final localPrefs = LocalSharePreferences();
         final mediaHouse = await localPrefs.getMediaHouse();
+        if (!mounted) return;
         if (mediaHouse?.id == null) {
           setState(() {
             _errorMessage = "Production house not found. Please login again.";
@@ -113,6 +119,7 @@ class _AllContentPageState extends State<AllContentPage> {
       } else {
         final localPrefs = LocalSharePreferences();
         final mediaHouse = await localPrefs.getMediaHouse();
+        if (!mounted) return;
         if (mediaHouse?.id == null) {
           setState(() {
             _errorMessage = "Production house not found. Please login again.";
@@ -133,6 +140,7 @@ class _AllContentPageState extends State<AllContentPage> {
         );
       }
     } catch (_) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = "Failed to load content. Please try again.";
       });
@@ -353,21 +361,39 @@ class _AllContentPageState extends State<AllContentPage> {
           const SizedBox(height: 12),
           TextField(
             controller: _searchController,
+            style: TextStyle(color: theme.canvasColor),
+            cursorColor: theme.primaryColor,
             decoration: InputDecoration(
               hintText: "Search title, type, age rating...",
+              hintStyle: TextStyle(
+                color: theme.canvasColor.withValues(alpha: 0.6),
+              ),
               prefixIcon: Icon(
                 Icons.search_rounded,
-                color: theme.canvasColor,
+                color: theme.canvasColor.withValues(alpha: 0.7),
               ),
               suffixIcon: IconButton(
+                tooltip: "Refresh",
+                color: theme.canvasColor.withValues(alpha: 0.7),
                 onPressed: () => _fetchContent(showLoader: false),
-                icon: const Icon(Icons.refresh_rounded),
+                icon: Icon(
+                  Icons.refresh_rounded,
+                  color: theme.canvasColor.withValues(alpha: 0.7),
+                ),
               ),
               filled: true,
-              fillColor: theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
+              fillColor: _FilterTab.surfaceColor(theme),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
+                borderRadius: BorderRadius.circular(_FilterTab.radius),
+                borderSide: BorderSide(color: _FilterTab.borderColor(theme)),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(_FilterTab.radius),
+                borderSide: BorderSide(color: _FilterTab.borderColor(theme)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(_FilterTab.radius),
+                borderSide: BorderSide(color: theme.primaryColor, width: 1.5),
               ),
             ),
           ),
@@ -402,6 +428,7 @@ class _AllContentPageState extends State<AllContentPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    _buildTypeChip(theme, _allContentType, "All Content"),
                     _buildTypeChip(theme, "MOVIE", "Movies"),
                     _buildTypeChip(
                         theme, ContentTypeValue.shortFilm, "Short Films"),
@@ -413,16 +440,25 @@ class _AllContentPageState extends State<AllContentPage> {
             )
           else
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildTypeChip(theme, "MOVIE", "Movies"),
-                const SizedBox(width: 8),
-                _buildTypeChip(
-                    theme, ContentTypeValue.shortFilm, "Short Films"),
-                const SizedBox(width: 8),
-                _buildTypeChip(theme, "SERIES", "Series"),
-                const SizedBox(width: 8),
-                _buildTypeChip(theme, _miniSeriesType, "Mini Series"),
-                const Spacer(),
+                // Type tabs wrap onto a second line on narrower screens
+                // instead of overflowing; dates stay on the right.
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _buildTypeChip(theme, _allContentType, "All Content"),
+                      _buildTypeChip(theme, "MOVIE", "Movies"),
+                      _buildTypeChip(
+                          theme, ContentTypeValue.shortFilm, "Short Films"),
+                      _buildTypeChip(theme, "SERIES", "Series"),
+                      _buildTypeChip(theme, _miniSeriesType, "Mini Series"),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
                 _buildDateButton(
                     theme,
                     _startDate == null
@@ -449,22 +485,17 @@ class _AllContentPageState extends State<AllContentPage> {
                 final option = _statusOptions[index];
                 final value = option["value"]!;
                 final selected = _selectedStatus == value;
-                return ChoiceChip(
-                  label: Text(option["label"]!),
-                  selected: selected,
-                  showCheckmark: false,
-                  selectedColor: theme.primaryColor,
-                  backgroundColor:
-                      theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-                  labelStyle: TextStyle(
-                    color: selected ? Colors.white : theme.canvasColor,
-                    fontWeight: FontWeight.w600,
+                return Center(
+                  child: _FilterTab(
+                    theme: theme,
+                    label: option["label"]!,
+                    selected: selected,
+                    onTap: () async {
+                      if (selected) return;
+                      setState(() => _selectedStatus = value);
+                      await _fetchContent(showLoader: true);
+                    },
                   ),
-                  onSelected: (_) async {
-                    if (selected) return;
-                    setState(() => _selectedStatus = value);
-                    await _fetchContent(showLoader: true);
-                  },
                 );
               },
             ),
@@ -476,17 +507,11 @@ class _AllContentPageState extends State<AllContentPage> {
 
   Widget _buildTypeChip(ThemeData theme, String value, String label) {
     final selected = _selectedType == value;
-    return ChoiceChip(
-      label: Text(label),
+    return _FilterTab(
+      theme: theme,
+      label: label,
       selected: selected,
-      showCheckmark: false,
-      selectedColor: theme.primaryColor,
-      backgroundColor: theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-      labelStyle: TextStyle(
-        color: selected ? Colors.white : theme.canvasColor,
-        fontWeight: FontWeight.w600,
-      ),
-      onSelected: (_) async {
+      onTap: () async {
         if (selected) return;
         setState(() => _selectedType = value);
         await _fetchContent(showLoader: true);
@@ -498,11 +523,16 @@ class _AllContentPageState extends State<AllContentPage> {
     return OutlinedButton(
       onPressed: () => _pickDate(isStart: isStart),
       style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        padding: _FilterTab.padding,
+        minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        side: BorderSide(color: theme.dividerColor),
-        backgroundColor: theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        foregroundColor: theme.canvasColor,
+        backgroundColor: _FilterTab.surfaceColor(theme),
+        side: BorderSide(color: _FilterTab.borderColor(theme)),
+        textStyle: _FilterTab.textStyle,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_FilterTab.radius),
+        ),
       ),
       child: Text(label),
     );
@@ -849,7 +879,8 @@ class _AllContentPageState extends State<AllContentPage> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   ),
-                  onPressed: () => _openDraftUploadDialog(context, draft, theme),
+                  onPressed: () =>
+                      _openDraftUploadDialog(context, draft, theme),
                 ),
                 const SizedBox(width: 6),
               ],
@@ -1078,7 +1109,9 @@ class _AllContentPageState extends State<AllContentPage> {
                       _miniInfoPill(Icons.play_arrow_rounded,
                           '${short.totalParts ?? 0} Parts'),
                       _miniInfoPill(Icons.monetization_on_outlined,
-                          '${short.coinsPerPart ?? 0} Coins'),
+                          short.coinsPerPart == null
+                              ? 'Coins: —'
+                              : '${miniSeriesCoins(short.coinsPerPart)} Coins'),
                       _miniBadge(label: status, color: statusColor),
                     ],
                   ),
@@ -1185,6 +1218,70 @@ class _AllContentPageState extends State<AllContentPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Shared look for the content-type / status filter tabs (and the date
+/// filters next to them). Every colour comes from the active theme so Light
+/// and Dark render consistently: `canvasColor` is this app's text colour,
+/// `cardColor` the surface and `primaryColor` the brand red.
+class _FilterTab extends StatelessWidget {
+  const _FilterTab({
+    required this.theme,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ThemeData theme;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  static const double radius = 10;
+  static const EdgeInsets padding =
+      EdgeInsets.symmetric(horizontal: 14, vertical: 9);
+  static const TextStyle textStyle =
+      TextStyle(fontSize: 13, fontWeight: FontWeight.w600);
+
+  /// Unselected surface: the card colour with a faint foreground tint so it
+  /// stays visible on top of the (card-coloured) header in both themes.
+  static Color surfaceColor(ThemeData theme) => Color.alphaBlend(
+        theme.canvasColor.withValues(alpha: 0.04),
+        theme.cardColor,
+      );
+
+  static Color borderColor(ThemeData theme) =>
+      theme.canvasColor.withValues(alpha: 0.12);
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = selected ? Colors.white : theme.canvasColor;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? theme.primaryColor : surfaceColor(theme),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(
+            color: selected ? theme.primaryColor : borderColor(theme),
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: (selected ? Colors.white : theme.canvasColor)
+              .withValues(alpha: 0.06),
+          splashColor: theme.primaryColor.withValues(alpha: 0.16),
+          highlightColor: theme.primaryColor.withValues(alpha: 0.08),
+          child: Padding(
+            padding: padding,
+            child: Text(label, style: textStyle.copyWith(color: foreground)),
+          ),
+        ),
       ),
     );
   }

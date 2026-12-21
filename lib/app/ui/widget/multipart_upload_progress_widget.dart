@@ -151,7 +151,8 @@ class MultipartUploadProgressWidget extends StatelessWidget {
           ],
 
           /// File Reselection prompt if needed for resume
-          if (isFileMissingForResume && info.state == MultipartUploadState.paused) ...[
+          if (isFileMissingForResume &&
+              info.state == MultipartUploadState.paused) ...[
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(8),

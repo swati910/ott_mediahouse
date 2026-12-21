@@ -15,6 +15,7 @@ import '../../core/content/content_type.dart';
 import '../../core/upload/s3_multipart_upload_service.dart';
 import '../../core/utils/image_validation_service.dart';
 import '../dialog/discard_changes_dialog.dart';
+import '../widget/cast_crew_edit_dialog.dart';
 import '../../core/draft/movie_draft.dart';
 import '../../core/draft/movie_draft_service.dart';
 
@@ -72,9 +73,19 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
       (widget.movie.approvalStatus ?? '').toLowerCase() == "approved";
 
   @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
-    getMediaHouse();
+    // Loading resets shared providers (notifying their listeners), which
+    // must not happen while the tree is building: start after this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) getMediaHouse();
+    });
   }
 
   void getMediaHouse() async {
@@ -114,7 +125,11 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
     } catch (e) {
       if (mounted) {
         _hasError = true;
-        _errorMessage = 'Failed to load movie details: $e';
+        // Show a readable message (not the raw exception); details go to
+        // the debug log.
+        debugPrint('Edit content load failed: $e');
+        _errorMessage = 'Unable to load the content details. Please check '
+            'your connection and try again.';
       }
     } finally {
       if (mounted) {
@@ -130,19 +145,22 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
     if (draft == null) return;
     await provider.loadFromDraft(draft, context);
     await provider.fetchGroupedLanguages();
+    if (!mounted) return;
     if (draft.currentStep > 0 && draft.currentStep < _totalSteps) {
       setState(() => _currentPage = draft.currentStep);
       _pageController.jumpToPage(draft.currentStep);
     }
     setState(() => _showDraftBanner = false);
     if (mounted) {
-      CustomToast.show(context, "Draft restored successfully.", isSuccess: true);
+      CustomToast.show(context, "Draft restored successfully.",
+          isSuccess: true);
     }
   }
 
   Future<void> _discardAvailableDraft(VideoProvider provider) async {
     if (_availableDraft != null) {
       await MovieDraftService.deleteDraft(_availableDraft!.draftId);
+      if (!mounted) return;
       setState(() {
         _availableDraft = null;
         _showDraftBanner = false;
@@ -218,122 +236,121 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
       },
       child: Scaffold(
         backgroundColor: Colors.transparent,
-      body: Center(
-        child: Container(
-          constraints: BoxConstraints(
-            maxWidth: _isMobile
-                ? MediaQuery.of(context).size.width - 8
-                : MediaQuery.of(context).size.width - 70,
-            maxHeight: MediaQuery.of(context).size.height - 40,
-          ),
-          margin: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: selectedThemeData.cardColor,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.1),
-                blurRadius: 20,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Consumer<VideoProvider>(builder: (context, provider, child) {
-            if (_isLoadingMovie) {
-              return Column(
-                children: [
-                  _buildHeader(selectedThemeData),
-                  Expanded(
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          CircularProgressIndicator(
-                              color: selectedThemeData.primaryColor),
-                          const SizedBox(height: 16),
-                          Text(
-                            "Loading movie details...",
-                            style: TextStyle(
-                              color: selectedThemeData.canvasColor,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }
-
-            if (_hasError) {
-              return Column(
-                children: [
-                  _buildHeader(selectedThemeData),
-                  Expanded(
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.error_outline,
-                              color: Colors.red, size: 48),
-                          const SizedBox(height: 16),
-                          Text(
-                            _errorMessage,
-                            style: TextStyle(
-                              color: selectedThemeData.canvasColor,
-                              fontSize: 14,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 16),
-                          ElevatedButton(
-                            onPressed: getMediaHouse,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: selectedThemeData.primaryColor,
-                              foregroundColor: Colors.white,
-                            ),
-                            child: const Text("Retry"),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            }
-
-            return Column(
-              children: [
-                _buildHeader(selectedThemeData),
-                _buildProgressIndicator(selectedThemeData),
-                if (_showDraftBanner && _availableDraft != null)
-                  _buildDraftBanner(selectedThemeData, provider),
-                Expanded(
-                  child: PageView(
-                    controller: _pageController,
-                    physics: const NeverScrollableScrollPhysics(),
-                    children: _isMovie
-                        ? _moviePages(selectedThemeData, provider)
-                        : _seriesPages(selectedThemeData, provider),
-                  ),
+        body: Center(
+          child: Container(
+            constraints: BoxConstraints(
+              maxWidth: _isMobile
+                  ? MediaQuery.of(context).size.width - 8
+                  : MediaQuery.of(context).size.width - 70,
+              maxHeight: MediaQuery.of(context).size.height - 40,
+            ),
+            margin: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: selectedThemeData.cardColor,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.1),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
                 ),
-                _buildFooter(selectedThemeData, provider),
               ],
-            );
-          }),
+            ),
+            child: Consumer<VideoProvider>(builder: (context, provider, child) {
+              if (_isLoadingMovie) {
+                return Column(
+                  children: [
+                    _buildHeader(selectedThemeData),
+                    Expanded(
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            CircularProgressIndicator(
+                                color: selectedThemeData.primaryColor),
+                            const SizedBox(height: 16),
+                            Text(
+                              "Loading movie details...",
+                              style: TextStyle(
+                                color: selectedThemeData.canvasColor,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              if (_hasError) {
+                return Column(
+                  children: [
+                    _buildHeader(selectedThemeData),
+                    Expanded(
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.error_outline,
+                                color: Colors.red, size: 48),
+                            const SizedBox(height: 16),
+                            Text(
+                              _errorMessage,
+                              style: TextStyle(
+                                color: selectedThemeData.canvasColor,
+                                fontSize: 14,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 16),
+                            ElevatedButton(
+                              onPressed: getMediaHouse,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: selectedThemeData.primaryColor,
+                                foregroundColor: Colors.white,
+                              ),
+                              child: const Text("Retry"),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              return Column(
+                children: [
+                  _buildHeader(selectedThemeData),
+                  _buildProgressIndicator(selectedThemeData),
+                  if (_showDraftBanner && _availableDraft != null)
+                    _buildDraftBanner(selectedThemeData, provider),
+                  Expanded(
+                    child: PageView(
+                      controller: _pageController,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: _isMovie
+                          ? _moviePages(selectedThemeData, provider)
+                          : _seriesPages(selectedThemeData, provider),
+                    ),
+                  ),
+                  _buildFooter(selectedThemeData, provider),
+                ],
+              );
+            }),
+          ),
         ),
       ),
-    ),
-  );
+    );
   }
 
   Widget _buildDraftBanner(ThemeData theme, VideoProvider provider) {
     if (_availableDraft == null) return const SizedBox.shrink();
     final isDark = theme.brightness == Brightness.dark;
-    final bannerBg =
-        isDark ? const Color(0xFF1F2937) : const Color(0xFFEFF6FF);
+    final bannerBg = isDark ? const Color(0xFF1F2937) : const Color(0xFFEFF6FF);
     final borderColor =
         isDark ? const Color(0xFF374151) : const Color(0xFFBFDBFE);
     final textColor = isDark ? Colors.white : const Color(0xFF1E3A8A);
@@ -396,7 +413,8 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
           ),
           const SizedBox(width: 6),
           IconButton(
-            icon: Icon(Icons.close, size: 16, color: textColor.withOpacity(0.6)),
+            icon:
+                Icon(Icons.close, size: 16, color: textColor.withOpacity(0.6)),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
             onPressed: () => setState(() => _showDraftBanner = false),
@@ -748,7 +766,6 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
                       ),
                     ),
                   ),
-
                 if (isPosterImage && localPreview != null)
                   Stack(
                     children: [
@@ -894,7 +911,9 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
                               const SizedBox(width: 12),
                               Flexible(
                                 child: Text(
-                                  uploaded ? "$label Uploaded" : "Upload $label",
+                                  uploaded
+                                      ? "$label Uploaded"
+                                      : "Upload $label",
                                   style: TextStyle(
                                     color: uploaded
                                         ? Colors.green
@@ -992,12 +1011,14 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
                                 const SizedBox(width: 6),
                                 InkWell(
                                   onTap: () async {
-                                    final confirmed = await UploadMediaHelpers.confirmDeleteMedia(context, label);
+                                    final confirmed = await UploadMediaHelpers
+                                        .confirmDeleteMedia(context, label);
                                     if (!confirmed || !mounted) return;
                                     // Subtitles are removed for this language
                                     // only; record-level media (posters,
                                     // teaser, trailer, movie) for the record.
-                                    await provider.deleteMovieVariantMedia(language, field);
+                                    await provider.deleteMovieVariantMedia(
+                                        language, field);
                                     if (!mounted) return;
                                     CustomToast.show(
                                       context,
@@ -1031,6 +1052,29 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
           ),
         ),
         if (isVideo &&
+            uploaded &&
+            !isUploading &&
+            provider.variantUploadedFileName(language, field) != null) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Icon(Icons.movie_outlined, size: 16, color: Colors.green),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  "New file: ${provider.variantUploadedFileName(language, field)}"
+                  " (saved when you click Save Changes)",
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.canvasColor.withValues(alpha: 0.75),
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        if (isVideo &&
             provider.variantUploadProgressInfo(language, field) != null &&
             provider.variantUploadProgressInfo(language, field)!.state !=
                 MultipartUploadState.idle) ...[
@@ -1059,6 +1103,116 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
     return _moviePageThree(theme, provider);
   }
 
+  /// Edit icon of a cast/crew row. A stored member (with a castId) opens
+  /// the Edit Cast & Crew dialog, which saves it at once with the existing
+  /// Update API (image included); the row is then updated in place, so
+  /// other unsaved form data is kept. An entry not saved yet is loaded into
+  /// the Cast/Crew form above, as before.
+  Future<void> _editCastMember(
+    VideoProvider provider,
+    Map<String, String> entry,
+    int index, {
+    required bool crew,
+  }) async {
+    final castId = int.tryParse(entry[VideoProvider.castMemberIdKey] ?? '');
+    if (castId == null || castId <= 0) {
+      if (crew) {
+        provider.startEditingPendingCrewAt(index);
+      } else {
+        provider.startEditingPendingCastAt(index);
+      }
+      CustomToast.show(
+        context,
+        'Loaded into the ${crew ? 'Crew' : 'Cast'} form above. Click '
+        '"Update ${crew ? 'Crew' : 'Cast'}" to apply.',
+        isSuccess: true,
+      );
+      return;
+    }
+    final saved = await showCastCrewEditDialog(
+      context,
+      item: {
+        ...entry,
+        'contentId': '${widget.movie.id ?? 0}',
+        'isCrew': crew ? 'true' : 'false',
+      },
+      provider: provider,
+      fallbackContentId: widget.movie.id ?? 0,
+    );
+    if (saved != null && mounted) provider.applySavedCastMember(saved);
+  }
+
+  /// Delete icon of a cast/crew row: asks for confirmation first. A stored
+  /// member is deleted with the existing delete API and removed from the
+  /// list only when that succeeds; an unsaved entry is just removed.
+  Future<void> _deleteCastMember(
+    VideoProvider provider,
+    Map<String, String> entry,
+    int index, {
+    required bool crew,
+  }) async {
+    final theme = Provider.of<ThemeProvider>(context, listen: false).getTheme;
+    final name = (entry['name'] ?? '').trim();
+    final castId = int.tryParse(entry[VideoProvider.castMemberIdKey] ?? '');
+    final stored = castId != null && castId > 0;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: theme.cardColor,
+        title: Text(
+          'Remove ${crew ? 'crew' : 'cast'} member?',
+          style: TextStyle(color: theme.canvasColor),
+        ),
+        content: Text(
+          stored
+              ? 'Remove "${name.isEmpty ? 'this member' : name}" from this '
+                  'content? This cannot be undone.'
+              : 'Remove "${name.isEmpty ? 'this member' : name}" from the '
+                  'list? It has not been saved yet.',
+          style: TextStyle(color: theme.canvasColor),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('castDeleteCancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text('Cancel', style: TextStyle(color: theme.canvasColor)),
+          ),
+          ElevatedButton(
+            key: const Key('castDeleteConfirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (!stored) {
+      if (crew) {
+        provider.removePendingCrewAt(index);
+      } else {
+        provider.removePendingCastAt(index);
+      }
+      return;
+    }
+    if (_deletingCastIds.contains(castId)) return;
+    setState(() => _deletingCastIds.add(castId));
+    final error = await provider.deleteCastRecord(castId);
+    if (!mounted) return;
+    setState(() => _deletingCastIds.remove(castId));
+    CustomToast.show(
+      context,
+      error ?? '${crew ? 'Crew' : 'Cast'} member removed.',
+      isSuccess: error == null,
+    );
+  }
+
+  /// Stored members whose delete request is running (prevents repeats).
+  final Set<int> _deletingCastIds = {};
+
   Widget _castImageSection(ThemeData theme, VideoProvider provider) {
     return UploadFormHelpers.buildSectionCard(
       "Cast",
@@ -1083,8 +1237,9 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
                 onPressed: () {
                   provider.addCurrentCastToQueue(context);
                 },
-                icon: const Icon(Icons.add),
-                label: const Text("Add Cast"),
+                icon: Icon(provider.isEditingCast ? Icons.check : Icons.add),
+                label:
+                    Text(provider.isEditingCast ? "Update Cast" : "Add Cast"),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: theme.primaryColor,
                   side: BorderSide(
@@ -1098,7 +1253,8 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
               child: OutlinedButton.icon(
                 onPressed: provider.clearCastDraft,
                 icon: const Icon(Icons.clear),
-                label: const Text("Clear Draft"),
+                label: Text(
+                    provider.isEditingCast ? "Cancel Edit" : "Clear Draft"),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.red,
                   side: BorderSide(color: Colors.red.withValues(alpha: 0.4)),
@@ -1176,7 +1332,16 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => provider.removePendingCastAt(index),
+                    key: Key('castEditButton:$index'),
+                    onPressed: () =>
+                        _editCastMember(provider, cast, index, crew: false),
+                    icon: Icon(Icons.edit_outlined, color: theme.primaryColor),
+                    tooltip: "Edit cast",
+                  ),
+                  IconButton(
+                    key: Key('castDeleteButton:$index'),
+                    onPressed: () =>
+                        _deleteCastMember(provider, cast, index, crew: false),
                     icon: const Icon(Icons.delete_outline, color: Colors.red),
                     tooltip: "Remove cast",
                   ),
@@ -1221,8 +1386,9 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
                 onPressed: () {
                   provider.addCurrentCrewToQueue(context);
                 },
-                icon: const Icon(Icons.add),
-                label: const Text("Add Crew"),
+                icon: Icon(provider.isEditingCrew ? Icons.check : Icons.add),
+                label:
+                    Text(provider.isEditingCrew ? "Update Crew" : "Add Crew"),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: theme.primaryColor,
                   side: BorderSide(
@@ -1236,7 +1402,8 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
               child: OutlinedButton.icon(
                 onPressed: provider.clearCrewDraft,
                 icon: const Icon(Icons.clear),
-                label: const Text("Clear Draft"),
+                label: Text(
+                    provider.isEditingCrew ? "Cancel Edit" : "Clear Draft"),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.red,
                   side: BorderSide(color: Colors.red.withValues(alpha: 0.4)),
@@ -1324,7 +1491,16 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => provider.removePendingCrewAt(index),
+                    key: Key('crewEditButton:$index'),
+                    onPressed: () =>
+                        _editCastMember(provider, crew, index, crew: true),
+                    icon: Icon(Icons.edit_outlined, color: theme.primaryColor),
+                    tooltip: "Edit crew",
+                  ),
+                  IconButton(
+                    key: Key('crewDeleteButton:$index'),
+                    onPressed: () =>
+                        _deleteCastMember(provider, crew, index, crew: true),
                     icon: const Icon(Icons.delete_outline, color: Colors.red),
                     tooltip: "Remove crew",
                   ),
@@ -1648,18 +1824,12 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
       if (!mounted) return;
       if (content != null) {
         final contentId = content.id ?? movieId;
-        if (provider.hasAnyCastToSave) {
-          final castSaved = await provider.saveAllCastsForContent(context,
-              contentId: contentId);
-          if (!mounted) return;
-          if (!castSaved) return;
-        }
-        if (provider.hasAnyCrewToSave) {
-          final crewSaved = await provider.saveAllCrewsForContent(context,
-              contentId: contentId);
-          if (!mounted) return;
-          if (!crewSaved) return;
-        }
+        // Updates existing members, deletes removed ones and inserts only
+        // new ones (always run: removing every member must also be saved).
+        final castSaved = await provider.syncCastAndCrewForContent(context,
+            contentId: contentId);
+        if (!mounted) return;
+        if (!castSaved) return;
         CustomToast.show(
           context,
           "${ContentTypeValue.displayLabel(widget.movie.type)} updated successfully.",

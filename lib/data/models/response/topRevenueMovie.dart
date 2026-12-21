@@ -11,19 +11,20 @@ class TopRevenueMovie {
     this.success,
   });
 
-  factory TopRevenueMovie.fromJson(Map<String, dynamic> json) => TopRevenueMovie(
-    message: json["message"],
-    data: json["data"] == null ? null : Data.fromJson(json["data"]),
-    statusCode: json["statusCode"],
-    success: json["success"],
-  );
+  factory TopRevenueMovie.fromJson(Map<String, dynamic> json) =>
+      TopRevenueMovie(
+        message: json["message"],
+        data: json["data"] == null ? null : Data.fromJson(json["data"]),
+        statusCode: json["statusCode"],
+        success: json["success"],
+      );
 
   Map<String, dynamic> toJson() => {
-    "message": message,
-    "data": data?.toJson(),
-    "statusCode": statusCode,
-    "success": success,
-  };
+        "message": message,
+        "data": data?.toJson(),
+        "statusCode": statusCode,
+        "success": success,
+      };
 }
 
 class Data {
@@ -36,14 +37,19 @@ class Data {
   });
 
   factory Data.fromJson(Map<String, dynamic> json) => Data(
-    contentWithRevenue: json["contentWithRevenue"] == null ? [] : List<ContentWithRevenue>.from(json["contentWithRevenue"]!.map((x) => ContentWithRevenue.fromJson(x))),
-    totalRevenue: _toDouble(json["totalRevenue"]),
-  );
+        contentWithRevenue: json["contentWithRevenue"] == null
+            ? []
+            : List<ContentWithRevenue>.from(json["contentWithRevenue"]!
+                .map((x) => ContentWithRevenue.fromJson(x))),
+        totalRevenue: _toDouble(json["totalRevenue"]),
+      );
 
   Map<String, dynamic> toJson() => {
-    "contentWithRevenue": contentWithRevenue == null ? [] : List<dynamic>.from(contentWithRevenue!.map((x) => x.toJson())),
-    "totalRevenue": totalRevenue,
-  };
+        "contentWithRevenue": contentWithRevenue == null
+            ? []
+            : List<dynamic>.from(contentWithRevenue!.map((x) => x.toJson())),
+        "totalRevenue": totalRevenue,
+      };
 }
 
 class ContentWithRevenue {
@@ -59,21 +65,22 @@ class ContentWithRevenue {
     this.name,
   });
 
-  factory ContentWithRevenue.fromJson(Map<String, dynamic> json) => ContentWithRevenue(
-    totalRevenue: _toDouble(json["totalRevenue"]),
-    mediaHouseGrossRevenue: _toDouble(json["mediaHouseGrossRevenue"]),
-    mediaHouseNetRevenue: _toDouble(
-      json["mediaHouseNetRevenue"] ?? json["totalRevenue"],
-    ),
-    name: (json["Name"] ?? json["name"])?.toString(),
-  );
+  factory ContentWithRevenue.fromJson(Map<String, dynamic> json) =>
+      ContentWithRevenue(
+        totalRevenue: _toDouble(json["totalRevenue"]),
+        mediaHouseGrossRevenue: _toDouble(json["mediaHouseGrossRevenue"]),
+        mediaHouseNetRevenue: _toDouble(
+          json["mediaHouseNetRevenue"] ?? json["totalRevenue"],
+        ),
+        name: (json["Name"] ?? json["name"])?.toString(),
+      );
 
   Map<String, dynamic> toJson() => {
-    "totalRevenue": totalRevenue,
-    "mediaHouseGrossRevenue": mediaHouseGrossRevenue,
-    "mediaHouseNetRevenue": mediaHouseNetRevenue,
-    "Name": name,
-  };
+        "totalRevenue": totalRevenue,
+        "mediaHouseGrossRevenue": mediaHouseGrossRevenue,
+        "mediaHouseNetRevenue": mediaHouseNetRevenue,
+        "Name": name,
+      };
 }
 
 double? _toDouble(dynamic value) {

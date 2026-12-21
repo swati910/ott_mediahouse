@@ -213,7 +213,8 @@ class SettlementService {
   }
 
   String _reportErrorMessage(int status, String? backendMessage) {
-    if (backendMessage?.trim().isNotEmpty == true) return backendMessage!.trim();
+    if (backendMessage?.trim().isNotEmpty == true)
+      return backendMessage!.trim();
     switch (status) {
       case 403:
         return 'You are not allowed to access this settlement report.';

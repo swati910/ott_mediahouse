@@ -25,12 +25,14 @@ class FinancialBreakdownCard extends StatelessWidget {
     final isMobile = ResponsiveWidget.isMobile(context);
 
     final customerPaid = data.customerPayment ?? 0.0;
-    final gst = data.gstCharges ?? (customerPaid > 0 ? customerPaid * 0.18 / 1.18 : 0.0);
+    final gst = data.gstCharges ??
+        (customerPaid > 0 ? customerPaid * 0.18 / 1.18 : 0.0);
     final baseAmount = data.baseAmountAfterGST ?? (customerPaid - gst);
     final gatewayFee = data.paymentGatewayFees ?? 0.0;
     final netRev = data.netRevenue ?? (baseAmount - gatewayFee);
     final platformRev = data.platformRevenue ?? 0.0;
-    final finalShare = data.finalProductionHouseRevenue ?? data.productionHouseRevenue ?? 0.0;
+    final finalShare =
+        data.finalProductionHouseRevenue ?? data.productionHouseRevenue ?? 0.0;
 
     return Container(
       decoration: BoxDecoration(
@@ -174,7 +176,8 @@ class FinancialBreakdownCard extends StatelessWidget {
                     width: itemWidth,
                     child: _metricPill(
                       title: 'Production House Revenue',
-                      value: _formatCurrency(data.productionHouseRevenue ?? finalShare),
+                      value: _formatCurrency(
+                          data.productionHouseRevenue ?? finalShare),
                       subtitle: 'Contracted Share',
                       icon: Icons.movie_creation_outlined,
                       color: Colors.cyan.shade700,

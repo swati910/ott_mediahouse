@@ -125,7 +125,8 @@ class MediaHouse {
         postCount: json["postCount"],
         discription: json["discription"],
         bankAccountNumber: json["bankAccountNumber"]?.toString(),
-        bankIfscNumber: json["bankIFSCNumber"]?.toString() ?? json["bankIfscNumber"]?.toString(),
+        bankIfscNumber: json["bankIFSCNumber"]?.toString() ??
+            json["bankIfscNumber"]?.toString(),
         bankProof: json["bankProof"]?.toString(),
         identityProof: json["identityProof"]?.toString(),
         addressProof: json["addressProof"]?.toString(),
@@ -135,7 +136,8 @@ class MediaHouse {
         designation: json["designation"]?.toString(),
         gstNumber: json["gstNumber"]?.toString(),
         authorizedPerson: json["authorizedPerson"]?.toString(),
-        companyVerificationStatus: json["companyVerificationStatus"]?.toString(),
+        companyVerificationStatus:
+            json["companyVerificationStatus"]?.toString(),
         companyVerificationSubmittedAt: json["companyVerificationSubmittedAt"],
         companyVerificationReviewedAt: json["companyVerificationReviewedAt"],
         companyVerificationRejectionRemarks:

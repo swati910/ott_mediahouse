@@ -6,13 +6,14 @@ import '../auth/auth_service.dart';
 import '../constant/prefrense_constant.dart';
 import '../storage/local_data_sanitizer.dart';
 
-class LocalSharePreferences{
-  static final LocalSharePreferences localSharePreferences = LocalSharePreferences._internal();
+class LocalSharePreferences {
+  static final LocalSharePreferences localSharePreferences =
+      LocalSharePreferences._internal();
   factory LocalSharePreferences() {
     return localSharePreferences;
   }
   LocalSharePreferences._internal();
-  setString(String key,String val)async{
+  setString(String key, String val) async {
     SharedPreferences _prefs = await SharedPreferences.getInstance();
     if (key == SharedPreferencesConstant.currentUser) {
       val = jsonEncode(LocalDataSanitizer.userDisplayHint(
@@ -21,43 +22,41 @@ class LocalSharePreferences{
       val = jsonEncode(LocalDataSanitizer.mediaHouseDisplayHint(
           Map<String, dynamic>.from(jsonDecode(val))));
     }
-    _prefs.setString(key,val);
+    _prefs.setString(key, val);
   }
-  setBool(String key,bool val)async{
+
+  setBool(String key, bool val) async {
     SharedPreferences _prefs = await SharedPreferences.getInstance();
-    _prefs.setBool(key,val);
+    _prefs.setBool(key, val);
   }
-  Future<String> getString(String key)async{
+
+  Future<String> getString(String key) async {
     SharedPreferences _prefs = await SharedPreferences.getInstance();
     return _prefs.getString(key) ?? "";
   }
 
-  Future<bool> getBool(String key)async{
+  Future<bool> getBool(String key) async {
     SharedPreferences _prefs = await SharedPreferences.getInstance();
-    bool val =false;
-    if(_prefs.getBool(key)!=null){
-      val=_prefs.getBool(key)!;
+    bool val = false;
+    if (_prefs.getBool(key) != null) {
+      val = _prefs.getBool(key)!;
     }
     return val;
   }
 
-
-  Future<User> getLoginData() async{
+  Future<User> getLoginData() async {
     String? userJson = await getString(SharedPreferencesConstant.currentUser);
-    User user=User.fromJson(jsonDecode(userJson));
+    User user = User.fromJson(jsonDecode(userJson));
     return user;
   }
-
-
 
   Future<User?> getUser() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     String? userJson = prefs.getString(SharedPreferencesConstant.currentUser);
     if (userJson != null) {
       Map<String, dynamic> userMap = jsonDecode(userJson);
-      print("SharedPreference User:::: "+userMap.toString());
-      return
-        User.fromJson(userMap);
+      print("SharedPreference User:::: " + userMap.toString());
+      return User.fromJson(userMap);
     }
     return null;
   }
@@ -67,16 +66,13 @@ class LocalSharePreferences{
     String? data = prefs.getString(SharedPreferencesConstant.currentMediaHouse);
     if (data != null) {
       Map<String, dynamic> jsonMap = jsonDecode(data);
-      return
-        MediaHouse.fromJson(jsonMap);
+      return MediaHouse.fromJson(jsonMap);
     }
     return null;
   }
 
-  Future<bool> logOut()async{
+  Future<bool> logOut() async {
     await AuthService.logout(navigateToLogin: false);
     return true;
   }
-
-
 }

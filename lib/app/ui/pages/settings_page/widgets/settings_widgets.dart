@@ -122,13 +122,17 @@ class NotificationAnalyticsCard extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final columns = constraints.maxWidth > 680 ? 4 : 2;
-          return GridView.count(
-            crossAxisCount: columns,
-            childAspectRatio: columns == 4 ? 1.9 : 1.55,
+          // Fixed tile height: an aspect ratio made tiles too short for
+          // their content at some widths (bottom overflow).
+          return GridView(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisExtent: 124,
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+            ),
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
             children: [
               _MetricTile(
                 label: 'Total Sent',
@@ -195,11 +199,18 @@ class _MetricTile extends StatelessWidget {
           Row(
             children: [
               Icon(icon, color: color),
-              const Spacer(),
-              Text(
-                value,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
+              const SizedBox(width: 8),
+              // Large counts shrink to fit the card instead of overflowing.
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    value,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -268,6 +279,7 @@ class _UserSelectionDialogState extends State<UserSelectionDialog> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context),
+                    color: theme.canvasColor.withValues(alpha: 0.7),
                     icon: const Icon(Icons.close_rounded),
                   ),
                 ],
@@ -450,6 +462,7 @@ class NotificationCard extends StatelessWidget {
                 IconButton(
                   tooltip: 'Delete',
                   onPressed: onDelete,
+                  color: theme.canvasColor.withValues(alpha: 0.7),
                   icon: const Icon(Icons.delete_outline_rounded),
                 ),
               ],
@@ -648,6 +661,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
               ],
               DropdownButtonFormField<NotificationType>(
                 initialValue: _typeFilter,
+                dropdownColor: theme.cardColor,
                 decoration: const InputDecoration(
                   labelText: 'Notification Type',
                   border: OutlineInputBorder(),
@@ -669,6 +683,7 @@ class _FilterBottomSheetState extends State<FilterBottomSheet> {
               const SizedBox(height: 12),
               DropdownButtonFormField<NotificationDeliveryStatus>(
                 initialValue: _statusFilter,
+                dropdownColor: theme.cardColor,
                 decoration: const InputDecoration(
                   labelText: 'Delivery Status',
                   border: OutlineInputBorder(),

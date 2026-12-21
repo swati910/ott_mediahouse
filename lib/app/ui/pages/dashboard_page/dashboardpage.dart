@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:media_house/app/provider/mediaHouseProvider.dart';
 import 'package:media_house/app/provider/themeProvider.dart';
 import 'package:media_house/app/provider/user_provider.dart';
+import 'package:media_house/app/ui/pages/analytics_page/analytics_colors.dart';
 import 'package:media_house/app/ui/pages/dashboard_page/components/settlementCards.dart';
 import 'package:media_house/app/ui/pages/dashboard_page/components/buildSummaryCard.dart';
 import 'package:media_house/app/ui/pages/dashboard_page/components/contentUploadCrad.dart';
@@ -24,6 +25,13 @@ class DashboardPage extends StatefulWidget {
 }
 
 class _DashboardPageState extends State<DashboardPage> {
+  /// Spacing between dashboard sections, and between a heading and its body.
+  static const double _sectionGap = 32;
+  static const double _titleGap = 14;
+
+  /// Corner radius shared by every dashboard card.
+  static const double _radius = 16;
+
   ImageProvider? _logoImage(String? value) {
     final url = value?.trim();
     if (url == null || url.isEmpty) return null;
@@ -43,24 +51,86 @@ class _DashboardPageState extends State<DashboardPage> {
   Future<void> getData() async {
     final mediaHouseProvider =
         Provider.of<MediaHouseProvider>(context, listen: false);
+    final userProvider = Provider.of<UserProvider>(context, listen: false);
     final localSharePreferences = LocalSharePreferences();
     final user = await localSharePreferences.getUser();
-    print(user!.firstName! + ':::::::::UserName:::::::');
-    final mediaHouse = await localSharePreferences.getMediaHouse();
-    print(mediaHouse!.mediaHouseName! + ':::::::::MediaHouse:::::::');
+    final userId = user?.id;
+    // No stored session user: nothing can be loaded (the session handling
+    // redirects to login); never crash on a missing value.
+    if (userId == null) return;
+
+    // Each request is independent: one failing (e.g. the user profile)
+    // must not stop the dashboard's own data from loading. The calls and
+    // their order are unchanged.
+    Future<void> guarded(String what, Future<void> Function() call) async {
+      try {
+        await call();
+      } catch (e) {
+        debugPrint('Dashboard: $what failed: $e');
+      }
+    }
+
     if (mounted) {
-      await Provider.of<UserProvider>(context, listen: false)
-          .getUserById(user.id!);
-      await Provider.of<UserProvider>(context, listen: false)
-          .fetchMediaHouseByUserId(user.id!, context);
+      await guarded('user', () => userProvider.getUserById(userId));
     }
-    await mediaHouseProvider.fetchMediaHouseByUserId(user.id!);
-    if (mediaHouseProvider.mediaHouse.id != null && mediaHouseProvider.mediaHouse.id! > 0) {
+    if (mounted) {
+      await guarded('production house (user)',
+          () => userProvider.fetchMediaHouseByUserId(userId, context));
+    }
+    await guarded('production house',
+        () => mediaHouseProvider.fetchMediaHouseByUserId(userId));
+    final mediaHouseId = mediaHouseProvider.mediaHouse.id;
+    if (mediaHouseId != null && mediaHouseId > 0) {
       await Future.wait([
-        mediaHouseProvider.fetchMediaHouseDashboardData(mediaHouseProvider.mediaHouse.id!),
-        mediaHouseProvider.fetchMovieTransactions(mediaHouseProvider.mediaHouse.id!),
+        guarded('dashboard data',
+            () => mediaHouseProvider.fetchMediaHouseDashboardData(mediaHouseId)),
+        guarded('transactions',
+            () => mediaHouseProvider.fetchMovieTransactions(mediaHouseId)),
       ]);
+    } else {
+      mediaHouseProvider.reportDashboardUnavailable();
     }
+  }
+
+  /// Shown instead of figures that have not loaded (spinner) or failed to
+  /// load (message + Retry).
+  Widget _figuresPlaceholder(
+      ThemeData theme, MediaHouseProvider provider, String section) {
+    final error = provider.dashboardError;
+    return Container(
+      key: Key('dashboard${section}${error == null ? 'Loading' : 'Error'}'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+      decoration: BoxDecoration(
+        color: theme.cardColor,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.dividerColor.withValues(alpha: .25)),
+      ),
+      child: error == null
+          ? Center(
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2.5, color: theme.primaryColor),
+              ),
+            )
+          : Column(
+              children: [
+                Icon(Icons.error_outline, color: theme.primaryColor),
+                const SizedBox(height: 8),
+                Text(error,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: theme.canvasColor)),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: getData,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+    );
   }
 
   @override
@@ -85,48 +155,66 @@ class _DashboardPageState extends State<DashboardPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _dashboardHeader(selectedThemeData, provider, context),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: _sectionGap),
                     _sectionTitle(
                       selectedThemeData,
                       'Overview',
                       'A snapshot of revenue, audience and content activity.',
+                      icon: Icons.dashboard_outlined,
                     ),
-                    const SizedBox(height: 12),
-                    _summaryGrid(selectedThemeData, provider),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: _titleGap),
+                    // Never show the all-zero defaults as real figures:
+                    // loading / error state until figures are loaded.
+                    if (provider.dashboardLoaded)
+                      _summaryGrid(selectedThemeData, provider)
+                    else
+                      _figuresPlaceholder(
+                          selectedThemeData, provider, 'Overview'),
+                    const SizedBox(height: _sectionGap),
                     _sectionTitle(
                       selectedThemeData,
                       'Financial Breakdown',
                       'Detailed revenue split across taxes, platform fees, and net creator earnings.',
+                      icon: Icons.account_balance_wallet_outlined,
                     ),
-                    const SizedBox(height: 12),
-                    FinancialBreakdownCard(data: provider.mediaHouseDashboardData),
-                    const SizedBox(height: 28),
-                    _sectionTitle(
-                      selectedThemeData,
-                      'Movie Transactions',
-                      'Individual purchase orders and earnings per movie title.',
-                    ),
-                    const SizedBox(height: 12),
-                    MovieTransactionsTable(
-                      transactions: provider.movieTransactions,
-                      isLoading: provider.isLoadingMovieTransactions,
-                    ),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: _titleGap),
+                    if (provider.dashboardLoaded)
+                      FinancialBreakdownCard(
+                          data: provider.mediaHouseDashboardData)
+                    else
+                      _figuresPlaceholder(
+                          selectedThemeData, provider, 'Financial'),
+                    const SizedBox(height: _sectionGap),
                     _sectionTitle(
                       selectedThemeData,
                       'Performance',
                       'Upload content and review your top-performing titles.',
+                      icon: Icons.insights_outlined,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: _titleGap),
                     _performanceSection(selectedThemeData, provider),
-                    const SizedBox(height: 28),
+                    // Purchase Transactions: after all performance sections.
+                    const SizedBox(height: _sectionGap),
+                    _sectionTitle(
+                      selectedThemeData,
+                      'Purchase Transactions',
+                      'Individual purchase orders and earnings per movie title.',
+                      icon: Icons.receipt_long_outlined,
+                    ),
+                    const SizedBox(height: _titleGap),
+                    MovieTransactionsTable(
+                      transactions: provider.movieTransactions,
+                      isLoading: provider.isLoadingMovieTransactions,
+                      error: provider.movieTransactionsError,
+                    ),
+                    const SizedBox(height: _sectionGap),
                     _sectionTitle(
                       selectedThemeData,
                       'Weekly settlements',
                       'Review settlement batches and open their reports.',
+                      icon: Icons.event_repeat_outlined,
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: _titleGap),
                     const SettlementCard(),
                     const SizedBox(height: 24),
                   ],
@@ -145,10 +233,10 @@ class _DashboardPageState extends State<DashboardPage> {
         (provider.mediaHouse.status ?? 'PENDING').toUpperCase() == 'APPROVED';
     final logo = _logoImage(provider.mediaHouse.logo);
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: theme.cardColor,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(_radius),
         border: Border.all(color: theme.dividerColor.withValues(alpha: .25)),
       ),
       child: Row(
@@ -215,20 +303,42 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  Widget _sectionTitle(ThemeData theme, String title, String subtitle) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style: TextStyle(
-                  color: theme.canvasColor,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800)),
-          const SizedBox(height: 3),
-          Text(subtitle,
-              style: TextStyle(color: theme.canvasColor.withValues(alpha: .6))),
-        ],
-      );
+  Widget _sectionTitle(ThemeData theme, String title, String subtitle,
+      {required IconData icon}) {
+    final accent = analyticsAccentText(theme);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: theme.primaryColor.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, size: 20, color: accent),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: TextStyle(
+                      color: theme.canvasColor,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2)),
+              const SizedBox(height: 2),
+              Text(subtitle,
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: theme.canvasColor.withValues(alpha: .62))),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _summaryGrid(ThemeData theme, MediaHouseProvider provider) {
     final d = provider.mediaHouseDashboardData;
@@ -236,7 +346,8 @@ class _DashboardPageState extends State<DashboardPage> {
         d.productionHouseRevenue ??
         d.mediaHouseNetRevenue ??
         0.0;
-    final grossCustPayment = d.customerPayment ?? d.mediaHouseGrossRevenue ?? 0.0;
+    final grossCustPayment =
+        d.customerPayment ?? d.mediaHouseGrossRevenue ?? 0.0;
 
     final cards = <Widget>[
       BuildSummaryCard(
@@ -255,7 +366,7 @@ class _DashboardPageState extends State<DashboardPage> {
         icon: Icons.payments_outlined,
         title: 'Customer Payment',
         value: formatCurrency(grossCustPayment),
-        onTap: () {},
+        onTap: null,
       ),
       BuildSummaryCard(
         icon: Icons.visibility_outlined,
@@ -285,13 +396,13 @@ class _DashboardPageState extends State<DashboardPage> {
         icon: Icons.hourglass_top_outlined,
         title: 'Pending Content',
         value: '${d.pendingContent ?? d.pendingContentCount ?? 0}',
-        onTap: () {},
+        onTap: null,
       ),
       BuildSummaryCard(
         icon: Icons.schedule,
         title: 'Upcoming Content',
         value: '${d.upcomingContent ?? d.upcomingContentCount ?? 0}',
-        onTap: () {},
+        onTap: null,
       ),
     ];
     return LayoutBuilder(builder: (context, constraints) {
@@ -320,14 +431,15 @@ class _DashboardPageState extends State<DashboardPage> {
     final graph = Card(
       margin: EdgeInsets.zero,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_radius)),
       color: theme.cardColor,
       child: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: theme.dividerColor.withValues(alpha: .22)),
+          borderRadius: BorderRadius.circular(_radius),
+          border: Border.all(color: theme.dividerColor.withValues(alpha: .25)),
         ),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         child: const TopMoviesLineGraph(isRevenue: true),
       ),
     );

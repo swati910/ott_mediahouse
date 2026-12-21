@@ -21,7 +21,8 @@ class LocalDraftStorage {
   static Box<String>? _boxInstance;
   static bool _hiveAttempted = false;
 
-  static String _indexKey(int mediaHouseId) => '$_draftIndexPrefix$mediaHouseId';
+  static String _indexKey(int mediaHouseId) =>
+      '$_draftIndexPrefix$mediaHouseId';
   static String _itemKey(int mediaHouseId, String draftId) =>
       '$_draftItemPrefix${mediaHouseId}_$draftId';
 
@@ -201,7 +202,8 @@ class LocalDraftStorage {
           final val = box.get(k);
           if (val != null && val.isNotEmpty) {
             try {
-              final draft = MovieDraft.fromJson(jsonDecode(val) as Map<String, dynamic>);
+              final draft =
+                  MovieDraft.fromJson(jsonDecode(val) as Map<String, dynamic>);
               if (mId == 0 || draft.mediaHouseId == mId) {
                 if (seenIds.add(draft.draftId)) {
                   drafts.add(draft);
@@ -225,7 +227,8 @@ class LocalDraftStorage {
           final val = prefs.getString(itemKey);
           if (val != null && val.isNotEmpty) {
             try {
-              final draft = MovieDraft.fromJson(jsonDecode(val) as Map<String, dynamic>);
+              final draft =
+                  MovieDraft.fromJson(jsonDecode(val) as Map<String, dynamic>);
               if (seenIds.add(draft.draftId)) {
                 drafts.add(draft);
               }
@@ -241,7 +244,8 @@ class LocalDraftStorage {
             final val = prefs.getString(k);
             if (val != null && val.isNotEmpty) {
               try {
-                final draft = MovieDraft.fromJson(jsonDecode(val) as Map<String, dynamic>);
+                final draft = MovieDraft.fromJson(
+                    jsonDecode(val) as Map<String, dynamic>);
                 if (seenIds.add(draft.draftId)) {
                   drafts.add(draft);
                 }
@@ -265,7 +269,8 @@ class LocalDraftStorage {
               final val = html.window.localStorage[itemKey];
               if (val != null && val.isNotEmpty) {
                 try {
-                  final draft = MovieDraft.fromJson(jsonDecode(val) as Map<String, dynamic>);
+                  final draft = MovieDraft.fromJson(
+                      jsonDecode(val) as Map<String, dynamic>);
                   if (seenIds.add(draft.draftId)) {
                     drafts.add(draft);
                   }
@@ -287,7 +292,9 @@ class LocalDraftStorage {
     int? mediaHouseId,
   }) async {
     final all = await getAllDrafts(mediaHouseId: mediaHouseId);
-    return all.where((d) => d.formType.toLowerCase() == formType.toLowerCase()).toList();
+    return all
+        .where((d) => d.formType.toLowerCase() == formType.toLowerCase())
+        .toList();
   }
 
   /// Retrieves a draft associated with a specific contentId (for Edit Content / Edit Movie).
@@ -299,7 +306,8 @@ class LocalDraftStorage {
     final all = await getAllDrafts(mediaHouseId: mediaHouseId);
     for (final d in all) {
       if (d.contentId == contentId) {
-        if (formType == null || d.formType.toLowerCase() == formType.toLowerCase()) {
+        if (formType == null ||
+            d.formType.toLowerCase() == formType.toLowerCase()) {
           return d;
         }
       }
@@ -390,7 +398,8 @@ class LocalDraftStorage {
     String formType, {
     int? mediaHouseId,
   }) async {
-    final drafts = await getDraftsByFormType(formType, mediaHouseId: mediaHouseId);
+    final drafts =
+        await getDraftsByFormType(formType, mediaHouseId: mediaHouseId);
     for (final d in drafts) {
       await deleteDraft(d.draftId, mediaHouseId: d.mediaHouseId);
     }

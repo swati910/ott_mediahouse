@@ -428,6 +428,7 @@ class _ShortUploadWorkflowDialogState extends State<ShortUploadWorkflowDialog> {
 
     final localPrefs = LocalSharePreferences();
     final mediaHouse = await localPrefs.getMediaHouse();
+    if (!mounted) return;
     if (mediaHouse?.id == null) {
       CustomToast.show(context, 'Production house not found.',
           isSuccess: false);
@@ -475,11 +476,15 @@ class _ShortUploadWorkflowDialogState extends State<ShortUploadWorkflowDialog> {
       }
       if (!mounted) return;
       await context.read<ShortProvider>().fetchShorts();
+      if (!mounted) return;
       CustomToast.show(context, 'Bulk short upload completed.',
           isSuccess: true);
       Navigator.of(context).pop();
     } catch (error) {
-      CustomToast.show(context, 'Unable to complete the bulk upload. Please try again.', isSuccess: false);
+      if (!mounted) return;
+      CustomToast.show(
+          context, 'Unable to complete the bulk upload. Please try again.',
+          isSuccess: false);
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -520,6 +525,7 @@ class _ShortUploadWorkflowDialogState extends State<ShortUploadWorkflowDialog> {
 
     final localPrefs = LocalSharePreferences();
     final mediaHouse = await localPrefs.getMediaHouse();
+    if (!mounted) return;
     if (mediaHouse?.id == null) {
       CustomToast.show(context, 'Production house not found.',
           isSuccess: false);
@@ -569,9 +575,11 @@ class _ShortUploadWorkflowDialogState extends State<ShortUploadWorkflowDialog> {
 
       if (!mounted) return;
       await context.read<ShortProvider>().fetchShorts();
+      if (!mounted) return;
       CustomToast.show(context, 'Short created successfully.', isSuccess: true);
       Navigator.of(context).pop();
     } catch (error) {
+      if (!mounted) return;
       CustomToast.show(context, 'Unable to upload the short. Please try again.',
           isSuccess: false);
     } finally {

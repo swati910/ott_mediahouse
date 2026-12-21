@@ -261,9 +261,11 @@ class AgreementMovieCard extends StatelessWidget {
           .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')
           .replaceAll(RegExp(r'_+'), '_');
       await saveAgreementFile(bytes, '${safeTitle}_agreement.pdf');
+      if (!context.mounted) return;
       CustomToast.show(context, 'Agreement template downloaded.',
           isSuccess: true);
     } catch (_) {
+      if (!context.mounted) return;
       CustomToast.show(
         context,
         'Unable to download agreement template.',

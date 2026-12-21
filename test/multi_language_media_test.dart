@@ -245,6 +245,88 @@ void main() {
     });
   });
 
+  group('Edit Content video replacement', () {
+    const newTrailer =
+        'https://d3vbkzy3heipvb.cloudfront.net/output/trailer_new/trailer_new.m3u8';
+    const newTeaser =
+        'https://d3vbkzy3heipvb.cloudfront.net/output/teaser_new/teaser_new.m3u8';
+    const newMovie =
+        'https://d3vbkzy3heipvb.cloudfront.net/output/movie_new/movie_new.m3u8';
+
+    test('replacing only the trailer registers the upload against the edited '
+        'record and changes nothing else', () {
+      final p = VideoProvider()..setValu(_multiLanguageRecord());
+      final task = _start(p, 'Hindi', 'trailer', '42');
+      expect(task.contentId, '42');
+
+      // Until completion the saved trailer is untouched.
+      task.onProgress!(
+          _info('t', MultipartUploadState.uploading, percentage: 50));
+      expect(p.movieVariantController('Hindi', 'trailer').text, _trailer);
+
+      task.onProgress!(_info('t', MultipartUploadState.completed,
+          percentage: 100, videoUrl: newTrailer));
+      expect(p.movieVariantController('Hindi', 'trailer').text, newTrailer);
+      expect(p.variantUploadedFileName('Hindi', 'trailer'), 'Hindi_trailer.mp4');
+      expect(
+          p.resolveEditedMediaUrl('trailer', _trailer, p.trailerUrlController),
+          newTrailer);
+      expect(p.resolveEditedMediaUrl('teaser', '', p.teaserUrlController), '');
+      expect(p.resolveEditedMediaUrl('movie', '', p.movieUrlController), '');
+    });
+
+    test('movie, trailer and teaser replaced in one session stay independent',
+        () {
+      final p = VideoProvider()..setValu(_multiLanguageRecord());
+      final trailer = _start(p, 'Hindi', 'trailer', '42');
+      final teaser = _start(p, 'Hindi', 'teaser', '42');
+      final movie = _start(p, 'Hindi', 'movie', '42');
+      expect({identical(trailer, teaser), identical(teaser, movie)}, {false});
+
+      teaser.onProgress!(_info('te', MultipartUploadState.completed,
+          percentage: 100, videoUrl: newTeaser));
+      movie.onProgress!(_info('m', MultipartUploadState.completed,
+          percentage: 100, videoUrl: newMovie));
+      trailer.onProgress!(_info('tr', MultipartUploadState.completed,
+          percentage: 100, videoUrl: newTrailer));
+
+      expect(
+          p.resolveEditedMediaUrl('trailer', _trailer, p.trailerUrlController),
+          newTrailer);
+      expect(p.resolveEditedMediaUrl('teaser', '', p.teaserUrlController),
+          newTeaser);
+      expect(p.resolveEditedMediaUrl('movie', '', p.movieUrlController),
+          newMovie);
+    });
+
+    test('a failed replacement keeps the saved trailer', () {
+      final p = VideoProvider()..setValu(_multiLanguageRecord());
+      final task = _start(p, 'Hindi', 'trailer', '42');
+      task.onProgress!(_info('t', MultipartUploadState.failed));
+      expect(p.movieVariantController('Hindi', 'trailer').text, _trailer);
+      expect(p.variantUploadedFileName('Hindi', 'trailer'), isNull);
+      expect(
+          p.resolveEditedMediaUrl('trailer', _trailer, p.trailerUrlController),
+          _trailer);
+    });
+
+    test('cancelling a replacement keeps the saved trailer', () async {
+      final p = VideoProvider()..setValu(_multiLanguageRecord());
+      expect(await p.abortVariantUpload('Hindi', 'trailer'), isTrue);
+      expect(p.movieVariantController('Hindi', 'trailer').text, _trailer);
+      expect(
+          p.resolveEditedMediaUrl('trailer', _trailer, p.trailerUrlController),
+          _trailer);
+    });
+
+    test('Add Content cancel behaviour is unchanged (field cleared)', () async {
+      final p = VideoProvider()..setSelectedLanguages(['Hindi']);
+      p.movieVariantController('Hindi', 'trailer').text = newTrailer;
+      expect(await p.abortVariantUpload('Hindi', 'trailer'), isTrue);
+      expect(p.movieVariantController('Hindi', 'trailer').text, isEmpty);
+    });
+  });
+
   group('Content ID for uploads', () {
     testWidgets('Edit Content uploads use the edited record ID',
         (tester) async {

@@ -18,8 +18,7 @@ class GraphProvider extends ChangeNotifier {
     end: DateTime(DateTime.now().year, DateTime.now().month + 1, 0),
   );
   DateTime get today => DateTime.now();
-  DateTime? startDate =
-      DateTime(DateTime.now().year, DateTime.now().month, 1);
+  DateTime? startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime? endDate =
       DateTime(DateTime.now().year, DateTime.now().month + 1, 0);
   String activeButton = 'Month';

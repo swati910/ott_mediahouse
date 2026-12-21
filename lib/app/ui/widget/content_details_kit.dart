@@ -311,7 +311,8 @@ class HeroPill extends StatelessWidget {
   final IconData? icon;
   final Color? color;
   final Color? textColor;
-  const HeroPill(this.label, {super.key, this.icon, this.color, this.textColor});
+  const HeroPill(this.label,
+      {super.key, this.icon, this.color, this.textColor});
 
   @override
   Widget build(BuildContext context) {

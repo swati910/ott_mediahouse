@@ -36,11 +36,12 @@ class _SplashScreenState extends State<SplashScreen> {
 
   void _navigateToNextScreen() {
     if (!mounted) return;
-    Navigator.pushReplacement(
+    Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(
         builder: (_) => isLoggedIn ? NavigationPage() : SignInPage(),
       ),
+      (_) => false,
     );
   }
 

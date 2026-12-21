@@ -105,6 +105,18 @@ class ApiHelper {
     return request;
   }
 
+  /// Sends a multipart request with the same 401 → refresh → retry handling
+  /// as the JSON helpers. [build] is called again for the retry (a
+  /// multipart request can be sent only once) and so picks up the new token.
+  Future<http.Response> sendMultipart(
+    String url,
+    Future<http.MultipartRequest> Function() build,
+  ) =>
+      _send(url, () async {
+        final request = await build();
+        return http.Response.fromStream(await request.send());
+      });
+
   ApiResponse returnResponse<T>(Response request) {
     if (request.statusCode == 200 ||
         request.statusCode == 400 ||

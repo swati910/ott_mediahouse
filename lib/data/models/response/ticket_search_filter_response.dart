@@ -23,23 +23,29 @@ class TicketSearchFilterResponse {
         success: true,
         data: json
             .whereType<Map>()
-            .map((item) => TicketRaised.fromJson(Map<String, dynamic>.from(item)))
+            .map((item) =>
+                TicketRaised.fromJson(Map<String, dynamic>.from(item)))
             .toList(),
       );
     }
 
     if (json is Map<String, dynamic>) {
       List<TicketRaised> tickets = [];
-      final rawData = json["data"] ?? json["tickets"] ?? json["content"] ?? json["ticketRaised"];
+      final rawData = json["data"] ??
+          json["tickets"] ??
+          json["content"] ??
+          json["ticketRaised"];
       if (rawData is List) {
         tickets = rawData
             .whereType<Map>()
-            .map((item) => TicketRaised.fromJson(Map<String, dynamic>.from(item)))
+            .map((item) =>
+                TicketRaised.fromJson(Map<String, dynamic>.from(item)))
             .toList();
       } else if (rawData is Map && rawData["ticketRaised"] is List) {
         tickets = (rawData["ticketRaised"] as List)
             .whereType<Map>()
-            .map((item) => TicketRaised.fromJson(Map<String, dynamic>.from(item)))
+            .map((item) =>
+                TicketRaised.fromJson(Map<String, dynamic>.from(item)))
             .toList();
       }
 

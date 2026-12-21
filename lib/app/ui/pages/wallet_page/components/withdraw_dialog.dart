@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:media_house/app/core/utils/currency_formatter.dart';
 import 'package:media_house/app/provider/themeProvider.dart';
 import 'package:media_house/app/provider/wallet_provider.dart';
+import 'package:media_house/app/ui/pages/wallet_page/components/wallet_colors.dart';
 import 'package:media_house/data/models/response/production_house_wallet.dart';
 import 'package:media_house/domain/entities/mediaHouse.dart';
 import 'package:provider/provider.dart';
@@ -76,7 +77,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
     }
     final parsed = double.tryParse(text);
     if (parsed == null || parsed <= 0) {
-      setState(() => _inlineError = 'Withdrawal amount must be greater than zero.');
+      setState(
+          () => _inlineError = 'Withdrawal amount must be greater than zero.');
     } else if (parsed > widget.availableBalance) {
       setState(() => _inlineError = 'Insufficient wallet balance.');
     } else {
@@ -95,7 +97,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
 
     final amount = double.tryParse(text);
     if (amount == null || amount <= 0) {
-      setState(() => _inlineError = 'Withdrawal amount must be greater than zero.');
+      setState(
+          () => _inlineError = 'Withdrawal amount must be greater than zero.');
       return;
     }
 
@@ -105,10 +108,12 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
     }
 
     final media = widget.mediaHouse;
-    final productionHouseId = media?.id ?? context.read<WalletProvider>().productionHouseId;
+    final productionHouseId =
+        media?.id ?? context.read<WalletProvider>().productionHouseId;
 
     if (productionHouseId == null || productionHouseId <= 0) {
-      setState(() => _inlineError = 'Production house identification is missing.');
+      setState(
+          () => _inlineError = 'Production house identification is missing.');
       return;
     }
 
@@ -148,8 +153,10 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
       setState(() {
         _successResult = provider.lastWithdrawResult ??
             WalletWithdrawResult(
-              withdrawalId: 'WTH-${DateTime.now().millisecondsSinceEpoch}',
-              transactionId: 'TXN-${DateTime.now().millisecondsSinceEpoch}',
+              // The server returned no reference: say so instead of
+              // showing invented IDs as if they were real.
+              withdrawalId: 'Not returned yet (see Wallet history)',
+              transactionId: 'Not returned yet (see Wallet history)',
               amount: amount,
               status: 'PROCESSING',
               message: 'Withdrawal request submitted successfully.',
@@ -168,7 +175,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
   Widget build(BuildContext context) {
     final theme = context.watch<ThemeProvider>().getTheme;
     final provider = context.watch<WalletProvider>();
-    final isBusy = provider.isWithdrawing || _isSubmitted && _successResult == null;
+    final isBusy =
+        provider.isWithdrawing || _isSubmitted && _successResult == null;
 
     return Dialog(
       backgroundColor: theme.cardColor,
@@ -201,12 +209,12 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: theme.primaryColor.withValues(alpha: .12),
+                  color: walletAccent(theme).withValues(alpha: .12),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
                   Icons.account_balance_outlined,
-                  color: theme.primaryColor,
+                  color: walletAccent(theme),
                   size: 26,
                 ),
               ),
@@ -235,7 +243,9 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
                 ),
               ),
               IconButton(
-                onPressed: isBusy ? null : () => Navigator.of(context).pop(false),
+                onPressed:
+                    isBusy ? null : () => Navigator.of(context).pop(false),
+                color: theme.canvasColor.withValues(alpha: .7),
                 icon: const Icon(Icons.close),
               ),
             ],
@@ -248,7 +258,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
             decoration: BoxDecoration(
               color: theme.scaffoldBackgroundColor,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: theme.dividerColor.withValues(alpha: .3)),
+              border:
+                  Border.all(color: theme.dividerColor.withValues(alpha: .3)),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -276,20 +287,22 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
                   ],
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.green.withValues(alpha: .15),
+                    color: walletCredit(theme).withValues(alpha: .15),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.check_circle_outline, size: 14, color: Colors.green),
-                      SizedBox(width: 4),
+                      Icon(Icons.check_circle_outline,
+                          size: 14, color: walletCredit(theme)),
+                      const SizedBox(width: 4),
                       Text(
                         'Withdrawable',
                         style: TextStyle(
-                          color: Colors.green,
+                          color: walletCredit(theme),
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -337,9 +350,11 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
                   ),
                 ),
               ),
-              prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+              prefixIconConstraints:
+                  const BoxConstraints(minWidth: 0, minHeight: 0),
               hintText: '0.00',
-              hintStyle: TextStyle(color: theme.canvasColor.withValues(alpha: .3)),
+              hintStyle:
+                  TextStyle(color: theme.canvasColor.withValues(alpha: .3)),
               filled: true,
               fillColor: theme.scaffoldBackgroundColor,
               border: OutlineInputBorder(
@@ -363,7 +378,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
                 _chip('25%', () => _setPercentage(0.25), theme),
                 _chip('50%', () => _setPercentage(0.50), theme),
                 _chip('75%', () => _setPercentage(0.75), theme),
-                _chip('100% (Max)', () => _setPercentage(1.00), theme, isMax: true),
+                _chip('100% (Max)', () => _setPercentage(1.00), theme,
+                    isMax: true),
               ],
             ),
           const SizedBox(height: 18),
@@ -433,13 +449,13 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: Colors.green.withValues(alpha: .15),
+                              color: walletCredit(theme).withValues(alpha: .15),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Text(
+                            child: Text(
                               'Verified for Payout',
                               style: TextStyle(
-                                color: Colors.green,
+                                color: walletCredit(theme),
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -451,8 +467,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
                   )
                 : Row(
                     children: [
-                      const Icon(Icons.warning_amber_rounded,
-                          color: Colors.orange, size: 24),
+                      Icon(Icons.warning_amber_rounded,
+                          color: walletWarning(theme), size: 24),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -473,7 +489,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
               OutlinedButton(
-                onPressed: isBusy ? null : () => Navigator.of(context).pop(false),
+                onPressed:
+                    isBusy ? null : () => Navigator.of(context).pop(false),
                 style: OutlinedButton.styleFrom(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -528,12 +545,12 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.green.withValues(alpha: .15),
+            color: walletCredit(theme).withValues(alpha: .15),
             shape: BoxShape.circle,
           ),
-          child: const Icon(
+          child: Icon(
             Icons.check_circle_rounded,
-            color: Colors.green,
+            color: walletCredit(theme),
             size: 48,
           ),
         ),
@@ -567,7 +584,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
           ),
           child: Column(
             children: [
-              _bankRow('Withdrawal Amount', formatCurrency(result.amount), theme,
+              _bankRow(
+                  'Withdrawal Amount', formatCurrency(result.amount), theme,
                   isBold: true),
               const Divider(height: 16),
               _bankRow('Transaction ID', result.transactionId, theme),
@@ -588,13 +606,13 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.orange.withValues(alpha: .15),
+                      color: walletWarning(theme).withValues(alpha: .15),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       result.status.toUpperCase(),
-                      style: const TextStyle(
-                        color: Colors.orange,
+                      style: TextStyle(
+                        color: walletWarning(theme),
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
@@ -617,7 +635,8 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8)),
             ),
-            child: const Text('Done', style: TextStyle(fontWeight: FontWeight.bold)),
+            child: const Text('Done',
+                style: TextStyle(fontWeight: FontWeight.bold)),
           ),
         ),
       ],
@@ -666,13 +685,19 @@ class _WithdrawDialogState extends State<WithdrawDialog> {
             fontSize: 12,
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            color: theme.canvasColor,
-            fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
-            fontSize: isBold ? 14 : 12,
-            letterSpacing: isAccount ? 1.0 : 0,
+        const SizedBox(width: 8),
+        // Long bank/UPI values ellipsize instead of overflowing.
+        Flexible(
+          child: Text(
+            value,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              color: theme.canvasColor,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+              fontSize: isBold ? 14 : 12,
+              letterSpacing: isAccount ? 1.0 : 0,
+            ),
           ),
         ),
       ],

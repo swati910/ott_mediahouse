@@ -53,8 +53,13 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
   @override
   void initState() {
     super.initState();
-    Provider.of<SeriesProvider>(context, listen: false)
-        .loadSeries(widget.seriesId);
+    // loadSeries notifies listeners right away; doing that while the tree
+    // is building throws, so start after the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Provider.of<SeriesProvider>(context, listen: false)
+          .loadSeries(widget.seriesId);
+    });
   }
 
   @override
@@ -261,7 +266,8 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
     );
     return ContentDetailsHero(
       theme: theme,
-      backdropUrl: series.posterUrlList.isEmpty ? null : series.posterUrlList.first,
+      backdropUrl:
+          series.posterUrlList.isEmpty ? null : series.posterUrlList.first,
       poster: _seriesPosterSlider(theme, series),
       posterFlex: 3,
       infoFlex: 7,
@@ -554,11 +560,13 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                     detailsText(series.type) ?? content.type),
                 icon: Icons.live_tv_outlined,
               ),
-              DetailsField("Approval Status", detailsText(content.approvalStatus),
+              DetailsField(
+                  "Approval Status", detailsText(content.approvalStatus),
                   icon: Icons.verified_user_outlined),
               DetailsField("Price / Rent", _formatPrice(series.price),
                   icon: Icons.currency_rupee),
-              DetailsField("Rental Duration", detailsText(content.rentlDuration),
+              DetailsField(
+                  "Rental Duration", detailsText(content.rentlDuration),
                   icon: Icons.timelapse),
               DetailsField("Age Rating", detailsText(series.ageRating),
                   icon: Icons.workspace_premium_outlined),
@@ -578,7 +586,8 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                   icon: Icons.layers_outlined),
               DetailsField("Episodes", "$episodeCount",
                   icon: Icons.video_library_outlined),
-              DetailsField("Production House", detailsText(content.mediaHouseName),
+              DetailsField(
+                  "Production House", detailsText(content.mediaHouseName),
                   icon: Icons.business_outlined),
               DetailsField("Downloadable", detailsBool(content.isDownloadable),
                   icon: Icons.download_outlined),
@@ -1236,11 +1245,11 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
             else if ((ep.amount ?? 0) > 0)
               _metaChip(theme, Icons.currency_rupee, _formatPrice(ep.amount)),
             if (detailsEpoch(ep.releaseDate) != null)
-              _metaChip(theme, Icons.event_outlined,
-                  detailsEpoch(ep.releaseDate)!),
+              _metaChip(
+                  theme, Icons.event_outlined, detailsEpoch(ep.releaseDate)!),
             if (detailsText(ep.uploadStatus) != null)
-              _metaChip(theme, Icons.cloud_queue_outlined,
-                  ep.uploadStatus!.trim()),
+              _metaChip(
+                  theme, Icons.cloud_queue_outlined, ep.uploadStatus!.trim()),
           ],
         ),
         if (detailsText(ep.description) != null) ...[

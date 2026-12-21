@@ -107,8 +107,8 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
     log('[AddEpisode] Snack: $message');
     if (!mounted) return;
     try {
-      final messenger = ScaffoldMessenger.maybeOf(context) ??
-          globalMessengerKey.currentState;
+      final messenger =
+          ScaffoldMessenger.maybeOf(context) ?? globalMessengerKey.currentState;
       if (messenger != null && messenger.mounted) {
         messenger
           ..hideCurrentSnackBar()
@@ -475,8 +475,8 @@ class _AddEpisodeDialogState extends State<AddEpisodeDialog> {
                                 ? const SizedBox(
                                     height: 18,
                                     width: 18,
-                                    child:
-                                        CircularProgressIndicator(strokeWidth: 2),
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
                                   )
                                 : const Text("Add"),
                           ),

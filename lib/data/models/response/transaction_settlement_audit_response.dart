@@ -11,7 +11,8 @@ class TransactionSettlementAuditResponse {
     this.data,
   });
 
-  factory TransactionSettlementAuditResponse.fromJson(Map<String, dynamic> json) =>
+  factory TransactionSettlementAuditResponse.fromJson(
+          Map<String, dynamic> json) =>
       TransactionSettlementAuditResponse(
         success: json["success"] == true ||
             json["isSuccess"] == true ||
@@ -21,8 +22,9 @@ class TransactionSettlementAuditResponse {
             ? json["statusCode"]
             : int.tryParse(json["statusCode"]?.toString() ?? ''),
         data: json["data"] != null
-            ? TransactionSettlementAuditData.fromJson(
-                json["data"] is Map ? Map<String, dynamic>.from(json["data"]) : {})
+            ? TransactionSettlementAuditData.fromJson(json["data"] is Map
+                ? Map<String, dynamic>.from(json["data"])
+                : {})
             : null,
       );
 
@@ -86,28 +88,43 @@ class TransactionSettlementAuditData {
 
   factory TransactionSettlementAuditData.fromJson(Map<String, dynamic> json) =>
       TransactionSettlementAuditData(
-        transactionId: json["transactionId"]?.toString() ?? json["txnId"]?.toString(),
-        settlementId: json["settlementId"]?.toString() ?? json["batchReference"]?.toString(),
-        movieName: json["movieName"]?.toString() ?? json["contentName"]?.toString(),
-        customerName: json["customerName"]?.toString() ?? json["userName"]?.toString(),
-        customerEmail: json["customerEmail"]?.toString() ?? json["email"]?.toString(),
-        customerPhone: json["customerPhone"]?.toString() ?? json["mobileNumber"]?.toString(),
-        paymentDate: json["paymentDate"]?.toString() ?? json["createdAt"]?.toString(),
-        settlementDate: json["settlementDate"]?.toString() ?? json["disbursedDate"]?.toString(),
+        transactionId:
+            json["transactionId"]?.toString() ?? json["txnId"]?.toString(),
+        settlementId: json["settlementId"]?.toString() ??
+            json["batchReference"]?.toString(),
+        movieName:
+            json["movieName"]?.toString() ?? json["contentName"]?.toString(),
+        customerName:
+            json["customerName"]?.toString() ?? json["userName"]?.toString(),
+        customerEmail:
+            json["customerEmail"]?.toString() ?? json["email"]?.toString(),
+        customerPhone: json["customerPhone"]?.toString() ??
+            json["mobileNumber"]?.toString(),
+        paymentDate:
+            json["paymentDate"]?.toString() ?? json["createdAt"]?.toString(),
+        settlementDate: json["settlementDate"]?.toString() ??
+            json["disbursedDate"]?.toString(),
         paymentGateway: json["paymentGateway"]?.toString() ?? "Razorpay",
-        gatewayTransactionId: json["gatewayTransactionId"]?.toString() ?? json["orderId"]?.toString(),
+        gatewayTransactionId: json["gatewayTransactionId"]?.toString() ??
+            json["orderId"]?.toString(),
         utrNumber: json["utrNumber"]?.toString() ?? json["utr"]?.toString(),
         status: json["status"]?.toString() ?? "PAID",
-        grossAmount: _readDouble(json["grossAmount"] ?? json["customerPayment"] ?? json["amount"]),
+        grossAmount: _readDouble(
+            json["grossAmount"] ?? json["customerPayment"] ?? json["amount"]),
         gstAmount: _readDouble(json["gstAmount"] ?? json["gst"]),
-        baseAmount: _readDouble(json["baseAmount"] ?? json["baseAmountAfterGST"]),
-        gatewayFee: _readDouble(json["gatewayFee"] ?? json["paymentGatewayFees"]),
+        baseAmount:
+            _readDouble(json["baseAmount"] ?? json["baseAmountAfterGST"]),
+        gatewayFee:
+            _readDouble(json["gatewayFee"] ?? json["paymentGatewayFees"]),
         netRevenue: _readDouble(json["netRevenue"]),
-        platformShare: _readDouble(json["platformShare"] ?? json["platformRevenue"]),
-        mediaHouseShare: _readDouble(json["mediaHouseShare"] ?? json["productionHouseRevenue"]),
+        platformShare:
+            _readDouble(json["platformShare"] ?? json["platformRevenue"]),
+        mediaHouseShare: _readDouble(
+            json["mediaHouseShare"] ?? json["productionHouseRevenue"]),
         tdsAmount: _readDouble(json["tdsAmount"] ?? json["tds"]),
         payoutFee: _readDouble(json["payoutFee"]),
-        finalDisbursedAmount: _readDouble(json["finalDisbursedAmount"] ?? json["finalProductionHouseRevenue"]),
+        finalDisbursedAmount: _readDouble(json["finalDisbursedAmount"] ??
+            json["finalProductionHouseRevenue"]),
       );
 
   Map<String, dynamic> toJson() => {

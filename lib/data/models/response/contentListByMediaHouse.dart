@@ -1,4 +1,3 @@
-
 import '../../../domain/entities/content.dart';
 
 class ContentListByMediaHouse {
@@ -7,7 +6,8 @@ class ContentListByMediaHouse {
   int? statusCode;
   bool? success;
 
-  ContentListByMediaHouse({this.message, this.data, this.statusCode, this.success});
+  ContentListByMediaHouse(
+      {this.message, this.data, this.statusCode, this.success});
 
   ContentListByMediaHouse.fromJson(Map<String, dynamic> json) {
     message = json['message'];

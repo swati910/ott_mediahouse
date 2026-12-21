@@ -42,7 +42,8 @@ class ProductionHouseWalletSummary {
   factory ProductionHouseWalletSummary.fromJson(Map<String, dynamic> json) =>
       ProductionHouseWalletSummary(
         walletId: _integer(json['walletId']),
-        productionHouseId: _integer(json['productionHouseId'] ?? json['userId']),
+        productionHouseId:
+            _integer(json['productionHouseId'] ?? json['userId']),
         availableBalance: _money(json['availableBalance'] ?? json['balance']),
         totalCreditedAmount: _money(json['totalCreditedAmount']),
         totalDebitedAmount: _money(json['totalDebitedAmount']),
@@ -109,7 +110,11 @@ class WalletTransaction {
         json['creditedAmount'] ??
         (isCreditAction ? rawAmount : 0));
     final debit = _money(json['debitAmount'] ??
-        (isDebitAction ? rawAmount : (action == null && _money(json['creditAmount']) == 0 ? rawAmount : 0)));
+        (isDebitAction
+            ? rawAmount
+            : (action == null && _money(json['creditAmount']) == 0
+                ? rawAmount
+                : 0)));
     final balance = _money(json['balance'] ?? json['balanceAfter']);
     final desc = json['description']?.toString() ??
         json['reason']?.toString() ??
@@ -132,10 +137,10 @@ class WalletTransaction {
       transactionReference: json['transactionReference']?.toString() ??
           (json['payoutId'] != null ? json['payoutId'].toString() : 'N/A'),
       productionHouseId: _integer(json['productionHouseId'] ?? json['userId']),
-      productionHouseName:
-          json['productionHouseName']?.toString() ?? json['userName']?.toString(),
-      transactionDate:
-          _date(json['transactionDate'] ?? json['createdAt'] ?? json['updatedAt']),
+      productionHouseName: json['productionHouseName']?.toString() ??
+          json['userName']?.toString(),
+      transactionDate: _date(
+          json['transactionDate'] ?? json['createdAt'] ?? json['updatedAt']),
       transactionType: txnType,
       entryType: entry,
       creditAmount: credit,
@@ -199,10 +204,13 @@ class WalletTransactionPage {
 
     final pageNum = _integer(json['page'] ?? json['number'] ?? json['pageNo']);
     final pageSize = _integer(json['size'] ?? json['pageSize']);
-    final total = _integer(
-        json['totalElements'] ?? json['totalRecords'] ?? json['total'] ?? list.length);
+    final total = _integer(json['totalElements'] ??
+        json['totalRecords'] ??
+        json['total'] ??
+        list.length);
     final calculatedPages = pageSize > 0 ? (total / pageSize).ceil() : 1;
-    final totalPages = _integer(json['totalPages'] ?? json['pageCount'] ?? calculatedPages);
+    final totalPages =
+        _integer(json['totalPages'] ?? json['pageCount'] ?? calculatedPages);
 
     return WalletTransactionPage(
       content: list,
@@ -211,7 +219,8 @@ class WalletTransactionPage {
       totalElements: total,
       totalPages: totalPages > 0 ? totalPages : 1,
       first: json['first'] == true || pageNum == 0,
-      last: json['last'] == true || pageNum + 1 >= (totalPages > 0 ? totalPages : 1),
+      last: json['last'] == true ||
+          pageNum + 1 >= (totalPages > 0 ? totalPages : 1),
     );
   }
 

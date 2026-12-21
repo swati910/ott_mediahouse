@@ -55,7 +55,9 @@ class MultipartSessionRecord {
   static String _ensureQuotedETag(String etag) {
     final trimmed = etag.trim();
     if (trimmed.isEmpty) return trimmed;
-    if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    if (trimmed.startsWith('"') &&
+        trimmed.endsWith('"') &&
+        trimmed.length >= 2) {
       return trimmed;
     }
     final clean = trimmed.replaceAll('"', '');

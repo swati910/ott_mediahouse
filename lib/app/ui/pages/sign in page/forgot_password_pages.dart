@@ -345,7 +345,10 @@ class _ResetPasswordPageState extends State<_ResetPasswordPage> {
                   onPressed: () =>
                       setState(() => _hidePassword = !_hidePassword),
                   icon: Icon(
-                      _hidePassword ? Icons.visibility_off : Icons.visibility),
+                      _hidePassword ? Icons.visibility_off : Icons.visibility,
+                      color: Theme.of(context)
+                          .canvasColor
+                          .withValues(alpha: 0.7)),
                 ),
               ),
               validator: _validatePassword,
@@ -362,7 +365,10 @@ class _ResetPasswordPageState extends State<_ResetPasswordPage> {
                   tooltip: _hideConfirm ? 'Show password' : 'Hide password',
                   onPressed: () => setState(() => _hideConfirm = !_hideConfirm),
                   icon: Icon(
-                      _hideConfirm ? Icons.visibility_off : Icons.visibility),
+                      _hideConfirm ? Icons.visibility_off : Icons.visibility,
+                      color: Theme.of(context)
+                          .canvasColor
+                          .withValues(alpha: 0.7)),
                 ),
               ),
               validator: (value) {
@@ -396,7 +402,10 @@ class _AuthShell extends StatelessWidget {
     final theme = Provider.of<ThemeProvider>(context, listen: false).getTheme;
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(backgroundColor: Colors.transparent, elevation: 0),
+      appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          iconTheme: IconThemeData(color: theme.canvasColor)),
       body: SafeArea(
         child: LayoutBuilder(
             builder: (context, constraints) => SingleChildScrollView(

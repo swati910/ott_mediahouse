@@ -25,8 +25,13 @@ class ReleasedContentPage extends StatefulWidget {
 }
 
 class _ReleasedContentPageState extends State<ReleasedContentPage> {
-  String selectedContentType = "MOVIE";
+  /// Opens on All Content (type=ALL).
+  String selectedContentType = ContentTypeValue.all;
   bool isLoading = true;
+
+  /// Set when loading failed, so the list shows an error with Retry instead
+  /// of "No released content found".
+  String? _loadError;
   int? _mediaHouseId;
   Timer? _searchDebounce;
   DateTime _startDate = DateTime(DateTime.now().year, 1, 1);
@@ -48,6 +53,12 @@ class _ReleasedContentPageState extends State<ReleasedContentPage> {
   }
 
   Future<void> _fetchData() async {
+    if (mounted && _loadError != null) {
+      setState(() {
+        _loadError = null;
+        isLoading = true;
+      });
+    }
     try {
       final localPrefs = LocalSharePreferences();
       final mediaHouse = await localPrefs.getMediaHouse();
@@ -63,6 +74,8 @@ class _ReleasedContentPageState extends State<ReleasedContentPage> {
       }
     } catch (error) {
       debugPrint("Failed to fetch released content: $error");
+      _loadError = 'Unable to load your released content. Please check '
+          'your connection and try again.';
     } finally {
       if (mounted) {
         setState(() => isLoading = false);
@@ -86,6 +99,8 @@ class _ReleasedContentPageState extends State<ReleasedContentPage> {
 
   List<Content> _filteredMovies(VideoProvider provider) {
     return provider.filteredContentList.where((movie) {
+      // All Content shows every released item the API returned.
+      if (selectedContentType == ContentTypeValue.all) return true;
       final isSeries = _isSeries(movie);
       final typeMatches =
           selectedContentType == "SERIES" ? isSeries : !isSeries;
@@ -124,6 +139,7 @@ class _ReleasedContentPageState extends State<ReleasedContentPage> {
       return;
     }
 
+    if (!mounted) return;
     await context.read<VideoProvider>().fetchReleasedMoviesByMediaHouseId(
           mediaHouseId,
           type: selectedContentType,
@@ -213,7 +229,35 @@ class _ReleasedContentPageState extends State<ReleasedContentPage> {
                 _buildHeader(context, theme, provider, currentItemCount),
                 const SizedBox(height: 12),
                 Expanded(
-                  child: currentItemCount == 0
+                  child: currentItemCount == 0 &&
+                          (_loadError != null ||
+                              (isMiniSeries && shortProvider.shortsError != null))
+                      ? Center(
+                          key: const Key('releasedContentError'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.error_outline,
+                                    size: 42, color: theme.primaryColor),
+                                const SizedBox(height: 8),
+                                Text(
+                                  _loadError ?? shortProvider.shortsError!,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: theme.canvasColor),
+                                ),
+                                const SizedBox(height: 8),
+                                TextButton.icon(
+                                  onPressed: _fetchData,
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('Retry'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : currentItemCount == 0
                       ? Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -407,7 +451,7 @@ class _ReleasedContentPageState extends State<ReleasedContentPage> {
                   CustomTextField(
                     controller: provider.searchContentController,
                     hintText: "Search released content...",
-                    prefixIcon: const Icon(Icons.search),
+                    prefixIcon: Icon(Icons.search, color: theme.canvasColor),
                     textInputType: TextInputType.text,
                     onValueChange: _onSearchChanged,
                   ),
@@ -431,118 +475,65 @@ class _ReleasedContentPageState extends State<ReleasedContentPage> {
   }
 
   Widget _buildDateFilters(ThemeData theme) {
+    final dateStyle = OutlinedButton.styleFrom(
+      padding: _FilterTab.padding,
+      minimumSize: Size.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      foregroundColor: theme.canvasColor,
+      iconColor: theme.canvasColor.withValues(alpha: 0.7),
+      backgroundColor: _FilterTab.surfaceColor(theme),
+      side: BorderSide(color: _FilterTab.borderColor(theme)),
+      textStyle: _FilterTab.textStyle,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_FilterTab.radius),
+      ),
+    );
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
         OutlinedButton.icon(
           onPressed: () => _pickDate(isStart: true),
-          icon: const Icon(Icons.date_range),
+          icon: const Icon(Icons.date_range, size: 18),
           label: Text("From ${_formatDate(_startDate)}"),
-          style: OutlinedButton.styleFrom(
-            backgroundColor:
-                theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-            side: BorderSide(color: theme.dividerColor),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
+          style: dateStyle,
         ),
         OutlinedButton.icon(
           onPressed: () => _pickDate(isStart: false),
-          icon: const Icon(Icons.event),
+          icon: const Icon(Icons.event, size: 18),
           label: Text("To ${_formatDate(_endDate)}"),
-          style: OutlinedButton.styleFrom(
-            backgroundColor:
-                theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-            side: BorderSide(color: theme.dividerColor),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          ),
+          style: dateStyle,
         ),
       ],
     );
   }
 
+  Widget _buildTypeChip(ThemeData theme, String value, String label) {
+    final selected = selectedContentType == value;
+    return _FilterTab(
+      theme: theme,
+      label: label,
+      selected: selected,
+      onTap: () async {
+        if (selectedContentType == value) return;
+        setState(() => selectedContentType = value);
+        if (!mounted) return;
+        await _fetchSelectedContent();
+      },
+    );
+  }
+
   Widget _buildTypeChips(ThemeData theme) {
     return Wrap(
-      spacing: 10,
+      spacing: 8,
+      runSpacing: 8,
       children: [
-        ChoiceChip(
-          label: const Text("Movies"),
-          selected: selectedContentType == "MOVIE",
-          selectedColor: theme.primaryColor,
-          backgroundColor:
-              theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-          labelStyle: TextStyle(
-            color: selectedContentType == "MOVIE"
-                ? Colors.white
-                : theme.primaryColor,
-            fontWeight: FontWeight.w600,
-          ),
-          onSelected: (_) async {
-            if (selectedContentType == "MOVIE") return;
-            setState(() => selectedContentType = "MOVIE");
-            if (!mounted) return;
-            await _fetchSelectedContent();
-          },
-        ),
-        ChoiceChip(
-          label: const Text("Short Films"),
-          selected: selectedContentType == ContentTypeValue.shortFilm,
-          selectedColor: theme.primaryColor,
-          backgroundColor:
-              theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-          labelStyle: TextStyle(
-            color: selectedContentType == ContentTypeValue.shortFilm
-                ? Colors.white
-                : theme.primaryColor,
-            fontWeight: FontWeight.w600,
-          ),
-          onSelected: (_) async {
-            if (selectedContentType == ContentTypeValue.shortFilm) return;
-            setState(() => selectedContentType = ContentTypeValue.shortFilm);
-            if (!mounted) return;
-            await _fetchSelectedContent();
-          },
-        ),
-        ChoiceChip(
-          label: const Text("Series"),
-          selected: selectedContentType == "SERIES",
-          selectedColor: theme.primaryColor,
-          backgroundColor:
-              theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-          labelStyle: TextStyle(
-            color: selectedContentType == "SERIES"
-                ? Colors.white
-                : theme.primaryColor,
-            fontWeight: FontWeight.w600,
-          ),
-          onSelected: (_) async {
-            if (selectedContentType == "SERIES") return;
-            setState(() => selectedContentType = "SERIES");
-            if (!mounted) return;
-            await _fetchSelectedContent();
-          },
-        ),
-        ChoiceChip(
-          label: const Text("Mini Series"),
-          selected: selectedContentType == "MINI_SERIES",
-          selectedColor: theme.primaryColor,
-          backgroundColor:
-              theme.scaffoldBackgroundColor.withValues(alpha: 0.45),
-          labelStyle: TextStyle(
-            color: selectedContentType == "MINI_SERIES"
-                ? Colors.white
-                : theme.primaryColor,
-            fontWeight: FontWeight.w600,
-          ),
-          onSelected: (_) async {
-            if (selectedContentType == "MINI_SERIES") return;
-            setState(() => selectedContentType = "MINI_SERIES");
-            if (!mounted) return;
-            await _fetchSelectedContent();
-          },
-        ),
+        // All Content: sent to the content API as type=ALL.
+        _buildTypeChip(theme, ContentTypeValue.all, "All Content"),
+        _buildTypeChip(theme, "MOVIE", "Movies"),
+        _buildTypeChip(theme, ContentTypeValue.shortFilm, "Short Films"),
+        _buildTypeChip(theme, "SERIES", "Series"),
+        _buildTypeChip(theme, "MINI_SERIES", "Mini Series"),
       ],
     );
   }
@@ -1010,6 +1001,71 @@ class _ReleasedContentPageState extends State<ReleasedContentPage> {
           builder: (_) => const SelectUploadTypeDialog(),
         );
       },
+    );
+  }
+}
+
+/// Shared look for the content-type / status filter tabs (and the date
+/// filters next to them). Mirrors `_FilterTab` in allContent.dart. Every
+/// colour comes from the active theme so Light and Dark render
+/// consistently: `canvasColor` is this app's text colour,
+/// `cardColor` the surface and `primaryColor` the brand red.
+class _FilterTab extends StatelessWidget {
+  const _FilterTab({
+    required this.theme,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ThemeData theme;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  static const double radius = 10;
+  static const EdgeInsets padding =
+      EdgeInsets.symmetric(horizontal: 14, vertical: 9);
+  static const TextStyle textStyle =
+      TextStyle(fontSize: 13, fontWeight: FontWeight.w600);
+
+  /// Unselected surface: the card colour with a faint foreground tint so it
+  /// stays visible on top of the (card-coloured) header in both themes.
+  static Color surfaceColor(ThemeData theme) => Color.alphaBlend(
+        theme.canvasColor.withValues(alpha: 0.04),
+        theme.cardColor,
+      );
+
+  static Color borderColor(ThemeData theme) =>
+      theme.canvasColor.withValues(alpha: 0.12);
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = selected ? Colors.white : theme.canvasColor;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? theme.primaryColor : surfaceColor(theme),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radius),
+          side: BorderSide(
+            color: selected ? theme.primaryColor : borderColor(theme),
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: (selected ? Colors.white : theme.canvasColor)
+              .withValues(alpha: 0.06),
+          splashColor: theme.primaryColor.withValues(alpha: 0.16),
+          highlightColor: theme.primaryColor.withValues(alpha: 0.08),
+          child: Padding(
+            padding: padding,
+            child: Text(label, style: textStyle.copyWith(color: foreground)),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -434,7 +434,8 @@ class UserProvider extends ChangeNotifier {
       debugPrint('Login Failed: $error');
       return {
         'success': false,
-        'message': 'Unable to request an OTP. Please check your connection and try again.'
+        'message':
+            'Unable to request an OTP. Please check your connection and try again.'
       };
     }
   }

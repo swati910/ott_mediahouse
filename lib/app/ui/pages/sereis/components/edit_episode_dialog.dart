@@ -420,6 +420,7 @@ class _EditEpisodeDialogState extends State<EditEpisodeDialog> {
       if (url == null || url.isEmpty) {
         throw Exception('Poster upload response did not include URL.');
       }
+      if (!mounted) return;
 
       setState(() {
         _posterUrlCtrl.text = url;
@@ -535,14 +536,17 @@ class _EditEpisodeDialogState extends State<EditEpisodeDialog> {
               const SizedBox(width: 4),
               IconButton(
                 tooltip: 'Delete Video',
-                icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 20),
+                icon: const Icon(Icons.delete_outline,
+                    color: Colors.redAccent, size: 20),
                 onPressed: () async {
                   final confirmed = await UploadMediaHelpers.confirmDeleteMedia(
                     context,
                     'Episode Video',
                   );
                   if (!confirmed || !mounted) return;
-                  await provider.abortEpisodeMultipartUpload(taskId, context: context, clearDraft: true);
+                  await provider.abortEpisodeMultipartUpload(taskId,
+                      context: context, clearDraft: true);
+                  if (!mounted) return;
                   setState(() {
                     _videoUrlCtrl.clear();
                   });
@@ -551,7 +555,8 @@ class _EditEpisodeDialogState extends State<EditEpisodeDialog> {
             ],
           ],
         ),
-        if (progressInfo != null && progressInfo.state != MultipartUploadState.idle) ...[
+        if (progressInfo != null &&
+            progressInfo.state != MultipartUploadState.idle) ...[
           const SizedBox(height: 10),
           MultipartUploadProgressWidget(
             info: progressInfo,

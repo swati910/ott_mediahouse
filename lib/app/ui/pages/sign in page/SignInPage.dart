@@ -63,8 +63,7 @@ class _SignInPageState extends State<SignInPage> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       SizedBox(
-                        height:
-                            ResponsiveWidget.isMobile(context) ? 100 : 150,
+                        height: ResponsiveWidget.isMobile(context) ? 100 : 150,
                         child: Hero(
                           tag: "logo",
                           child: ClipRRect(
@@ -184,7 +183,7 @@ class _SignInPageState extends State<SignInPage> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: selectedThemeData.canvasColor,
+                          color: Colors.white,
                         ),
                       ),
               ),

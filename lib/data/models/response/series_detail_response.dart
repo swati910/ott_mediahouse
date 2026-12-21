@@ -30,9 +30,8 @@ class SeasonBundle {
   factory SeasonBundle.fromJson(Map<String, dynamic> json) {
     return SeasonBundle(
       season: Season.fromJson(_asMap(json['season']) ?? const {}),
-      episodes: _asMapList(json['episodes'])
-          .map((e) => Episode.fromJson(e))
-          .toList(),
+      episodes:
+          _asMapList(json['episodes']).map((e) => Episode.fromJson(e)).toList(),
     );
   }
 }
@@ -73,40 +72,40 @@ class Episode {
   });
 
   factory Episode.fromJson(Map<String, dynamic> json) => Episode(
-    id: _toInt(json["id"]),
-    episodeNumber: _toInt(json["episodeNumber"]),
-    title: _toStringOrNull(json["title"]),
-    description: _toStringOrNull(json["description"]),
-    videoUrl: _toStringOrNull(json["videoUrl"]),
-    posterUrl: _toStringOrNull(json["posterUrl"]),
-    runtime: _toInt(json["runtime"]),
-    releaseDate: _toInt(json["releaseDate"]),
-    seasonId: _toInt(json["seasonId"]),
-    amount: _toNum(json["amount"]),
-    viewCount: _toInt(json["viewCount"]),
-    partName: _toStringOrNull(json["partName"]),
-    free: _toBool(json["free"]),
-    active: _toBool(json["active"]),
-    uploadStatus: _toStringOrNull(json["uploadStatus"] ?? json["status"]),
-  );
+        id: _toInt(json["id"]),
+        episodeNumber: _toInt(json["episodeNumber"]),
+        title: _toStringOrNull(json["title"]),
+        description: _toStringOrNull(json["description"]),
+        videoUrl: _toStringOrNull(json["videoUrl"]),
+        posterUrl: _toStringOrNull(json["posterUrl"]),
+        runtime: _toInt(json["runtime"]),
+        releaseDate: _toInt(json["releaseDate"]),
+        seasonId: _toInt(json["seasonId"]),
+        amount: _toNum(json["amount"]),
+        viewCount: _toInt(json["viewCount"]),
+        partName: _toStringOrNull(json["partName"]),
+        free: _toBool(json["free"]),
+        active: _toBool(json["active"]),
+        uploadStatus: _toStringOrNull(json["uploadStatus"] ?? json["status"]),
+      );
 
   Map<String, dynamic> toJson() => {
-    "id": id,
-    "episodeNumber": episodeNumber,
-    "title": title,
-    "description": description,
-    "videoUrl": videoUrl,
-    "posterUrl": posterUrl,
-    "runtime": runtime,
-    "releaseDate": releaseDate,
-    "seasonId": seasonId,
-    "amount": amount,
-    "viewCount": viewCount,
-    "partName": partName,
-    "free": free,
-    "active": active,
-    if (uploadStatus != null) "uploadStatus": uploadStatus,
-  };
+        "id": id,
+        "episodeNumber": episodeNumber,
+        "title": title,
+        "description": description,
+        "videoUrl": videoUrl,
+        "posterUrl": posterUrl,
+        "runtime": runtime,
+        "releaseDate": releaseDate,
+        "seasonId": seasonId,
+        "amount": amount,
+        "viewCount": viewCount,
+        "partName": partName,
+        "free": free,
+        "active": active,
+        if (uploadStatus != null) "uploadStatus": uploadStatus,
+      };
 }
 
 class Season {
@@ -135,30 +134,30 @@ class Season {
   });
 
   factory Season.fromJson(Map<String, dynamic> json) => Season(
-    id: _toInt(json["id"]),
-    title: _toStringOrNull(json["title"]),
-    description: _toStringOrNull(json["description"]),
-    posterUrl: json["posterUrl"],
-    seasonNumber: _toInt(json["seasonNumber"]),
-    amount: _toNum(json["amount"]),
-    releaseDate: _toInt(json["releaseDate"]),
-    viewCount: _toInt(json["viewCount"]),
-    contentId: _toInt(json["contentId"]),
-    active: _toBool(json["active"]),
-  );
+        id: _toInt(json["id"]),
+        title: _toStringOrNull(json["title"]),
+        description: _toStringOrNull(json["description"]),
+        posterUrl: json["posterUrl"],
+        seasonNumber: _toInt(json["seasonNumber"]),
+        amount: _toNum(json["amount"]),
+        releaseDate: _toInt(json["releaseDate"]),
+        viewCount: _toInt(json["viewCount"]),
+        contentId: _toInt(json["contentId"]),
+        active: _toBool(json["active"]),
+      );
 
   Map<String, dynamic> toJson() => {
-    "id": id,
-    "title": title,
-    "description": description,
-    "posterUrl": posterUrl,
-    "seasonNumber": seasonNumber,
-    "amount": amount,
-    "releaseDate": releaseDate,
-    "viewCount": viewCount,
-    "contentId": contentId,
-    "active": active,
-  };
+        "id": id,
+        "title": title,
+        "description": description,
+        "posterUrl": posterUrl,
+        "seasonNumber": seasonNumber,
+        "amount": amount,
+        "releaseDate": releaseDate,
+        "viewCount": viewCount,
+        "contentId": contentId,
+        "active": active,
+      };
 }
 
 class Series {

@@ -184,8 +184,7 @@ class _SeriesPageState extends State<SeriesPage> {
       body: Consumer<SeriesProvider>(
         builder: (context, provider, _) {
           final filteredSeries = provider.filteredContentList.where((series) {
-            final trendingMatches =
-                !_trendingOnly || series.isFeatured == true;
+            final trendingMatches = !_trendingOnly || series.isFeatured == true;
             return trendingMatches;
           }).toList();
 
@@ -385,7 +384,7 @@ class _SeriesPageState extends State<SeriesPage> {
               suffixIcon: _query.isEmpty
                   ? null
                   : IconButton(
-                      icon: const Icon(Icons.close),
+                      icon: Icon(Icons.close, color: theme.canvasColor),
                       onPressed: () => _searchCtrl.clear(),
                     ),
               contentPadding:
@@ -451,7 +450,7 @@ class _SeriesPageState extends State<SeriesPage> {
               IconButton(
                 tooltip: 'Refresh',
                 onPressed: () => _loadSeriesFromFilters(force: true),
-                icon: const Icon(Icons.refresh_rounded),
+                icon: Icon(Icons.refresh_rounded, color: theme.canvasColor),
               ),
             ],
           );

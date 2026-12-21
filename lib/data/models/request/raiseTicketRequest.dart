@@ -29,39 +29,40 @@ class RaiseTicketRequest {
     this.userId,
   });
 
-  factory RaiseTicketRequest.fromJson(Map<String, dynamic> json) => RaiseTicketRequest(
-    date: json["date"]?.toString(),
-    description: json["description"]?.toString(),
-    email: json["email"]?.toString(),
-    feedback: json["feedback"]?.toString(),
-    image: json["image"]?.toString(),
-    isResolved: json["isResolved"] == true,
-    mobileNumber: json["mobileNumber"]?.toString(),
-    tickedId: json["tickedId"] is int
-        ? json["tickedId"]
-        : int.tryParse(json["tickedId"]?.toString() ?? ''),
-    topic: json["topic"]?.toString() ?? json["title"]?.toString(),
-    title: json["title"]?.toString() ?? json["topic"]?.toString(),
-    priority: json["priority"]?.toString(),
-    category: json["category"]?.toString(),
-    userId: json["userId"] is int
-        ? json["userId"]
-        : int.tryParse(json["userId"]?.toString() ?? ''),
-  );
+  factory RaiseTicketRequest.fromJson(Map<String, dynamic> json) =>
+      RaiseTicketRequest(
+        date: json["date"]?.toString(),
+        description: json["description"]?.toString(),
+        email: json["email"]?.toString(),
+        feedback: json["feedback"]?.toString(),
+        image: json["image"]?.toString(),
+        isResolved: json["isResolved"] == true,
+        mobileNumber: json["mobileNumber"]?.toString(),
+        tickedId: json["tickedId"] is int
+            ? json["tickedId"]
+            : int.tryParse(json["tickedId"]?.toString() ?? ''),
+        topic: json["topic"]?.toString() ?? json["title"]?.toString(),
+        title: json["title"]?.toString() ?? json["topic"]?.toString(),
+        priority: json["priority"]?.toString(),
+        category: json["category"]?.toString(),
+        userId: json["userId"] is int
+            ? json["userId"]
+            : int.tryParse(json["userId"]?.toString() ?? ''),
+      );
 
   Map<String, dynamic> toJson() => {
-    "date": date,
-    "description": description,
-    "email": email,
-    "feedback": feedback,
-    "image": image,
-    "isResolved": isResolved,
-    "mobileNumber": mobileNumber,
-    "tickedId": tickedId,
-    "topic": topic ?? title,
-    "title": title ?? topic,
-    if (priority != null && priority!.isNotEmpty) "priority": priority,
-    if (category != null && category!.isNotEmpty) "category": category,
-    "userId": userId,
-  };
+        "date": date,
+        "description": description,
+        "email": email,
+        "feedback": feedback,
+        "image": image,
+        "isResolved": isResolved,
+        "mobileNumber": mobileNumber,
+        "tickedId": tickedId,
+        "topic": topic ?? title,
+        "title": title ?? topic,
+        if (priority != null && priority!.isNotEmpty) "priority": priority,
+        if (category != null && category!.isNotEmpty) "category": category,
+        "userId": userId,
+      };
 }

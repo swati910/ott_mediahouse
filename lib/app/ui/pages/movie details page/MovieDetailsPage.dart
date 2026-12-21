@@ -21,7 +21,10 @@ import 'component/movieRevenueGraph.dart';
 import 'component/pending_agreement_tab.dart';
 import 'component/content_revenue_breakdown_tab.dart';
 import 'component/purchased_users_tab.dart';
+import 'component/purchase_gift_activity_tab.dart';
 import 'component/audience_analytics_tab.dart';
+import 'component/MovieSalesTable.dart';
+import '../../widget/cast_crew_edit_dialog.dart';
 import '../../widget/content_details_kit.dart';
 
 class MovieDetailsPage extends StatefulWidget {
@@ -47,8 +50,17 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
   static const int _revenueTab = 4;
   static const int _purchasedUsersTab = 5;
   static const int _analyticsTab = 6;
+  static const int _purchaseGiftTab = 7;
+  static const int _transactionsTab = 8;
 
+  /// True until the first content request for [widget.movieId] finishes.
   bool isLoading = true;
+
+  /// User-facing error when the content itself could not be loaded.
+  String? _loadError;
+
+  static const int _reviewPageSize = 10;
+  int _visibleReviews = _reviewPageSize;
   int _selectedTab = _overviewTab;
   int _currentPosterIndex = 0;
   int _posterCount = 0;
@@ -66,12 +78,24 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     super.initState();
     _selectedTab = widget.initialTab;
     _initAnimations();
-    _fetchData();
-    Future.delayed(const Duration(seconds: 1), () {
-      if (mounted) {
-        setState(() => isLoading = false);
-      }
+    // Provider fetches notify listeners synchronously, which is not allowed
+    // while this widget is being built, so start after the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchData();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant MovieDetailsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.movieId != widget.movieId) {
+      _visibleReviews = _reviewPageSize;
+      _loadError = null;
+      isLoading = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fetchData();
+      });
+    }
   }
 
   void _initAnimations() {
@@ -135,11 +159,42 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     });
   }
 
+  /// Loads the content (`api/ContentList/getById`), its cast
+  /// (`api/Cast/getByContentId`) and its reviews (`api/content/{id}`) in
+  /// parallel. A failing cast/review request never blocks the page; a failing
+  /// content request shows an error with Retry instead of a endless spinner.
   Future<void> _fetchData() async {
     final provider = Provider.of<VideoProvider>(context, listen: false);
-    await provider.getContentById(widget.movieId);
-    await provider.fetchCastByContentId(widget.movieId);
-    await provider.fetchRatingReviewByContentId(widget.movieId);
+    final requestedId = widget.movieId;
+    String? error;
+    await Future.wait<void>([
+      provider.getContentById(requestedId).then<void>((content) {
+        if (content == null) {
+          error = 'This content could not be found.';
+        }
+      }).catchError((Object _) {
+        error = 'Unable to load content details. Please retry.';
+      }),
+      provider
+          .fetchCastByContentId(requestedId)
+          .catchError((Object e) => debugPrint('Cast load failed: $e')),
+      provider
+          .fetchRatingReviewByContentId(requestedId)
+          .catchError((Object e) => debugPrint('Review load failed: $e')),
+    ]);
+    if (!mounted || requestedId != widget.movieId) return;
+    setState(() {
+      isLoading = false;
+      _loadError = error;
+    });
+  }
+
+  void _retry() {
+    setState(() {
+      isLoading = true;
+      _loadError = null;
+    });
+    _fetchData();
   }
 
   @override
@@ -149,6 +204,7 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
 
     if (isLoading) {
       return Scaffold(
+        backgroundColor: selectedThemeData.scaffoldBackgroundColor,
         body: Center(
           child: CircularProgressIndicator(
             color: selectedThemeData.primaryColor,
@@ -159,10 +215,55 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
 
     return Consumer<VideoProvider>(
       builder: (context, provider, child) {
-        final movie = provider.content;
+        // Only render the requested content: the provider may still hold the
+        // previously opened title while this one loads.
+        final current = provider.content;
+        final movie = current?.id == widget.movieId ? current : null;
 
         if (movie == null) {
+          if (_loadError != null) {
+            return Scaffold(
+              backgroundColor: selectedThemeData.scaffoldBackgroundColor,
+              appBar: AppBar(
+                backgroundColor: selectedThemeData.primaryColor,
+                iconTheme: const IconThemeData(color: Colors.white),
+                title: const Text('Content Details',
+                    style: TextStyle(color: Colors.white)),
+              ),
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.error_outline,
+                          size: 44,
+                          color: selectedThemeData.canvasColor
+                              .withValues(alpha: 0.5)),
+                      const SizedBox(height: 12),
+                      Text(
+                        _loadError!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: selectedThemeData.canvasColor),
+                      ),
+                      const SizedBox(height: 14),
+                      ElevatedButton.icon(
+                        onPressed: _retry,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: selectedThemeData.primaryColor,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
           return Scaffold(
+            backgroundColor: selectedThemeData.scaffoldBackgroundColor,
             body: Center(
               child: CircularProgressIndicator(
                 color: selectedThemeData.primaryColor,
@@ -412,7 +513,9 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     final tabs = [
       ('Overview', _overviewTab),
       ('Revenue Breakdown', _revenueTab),
+      ('Transactions', _transactionsTab),
       ('Purchased Users', _purchasedUsersTab),
+      ('Purchase & Gift Activity', _purchaseGiftTab),
       ('Audience Analytics', _analyticsTab),
       ('Trailers & More', _trailersTab),
       ('User Reviews', _reviewsTab),
@@ -493,10 +596,32 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
       );
     }
 
+    if (_selectedTab == _transactionsTab) {
+      final contentId = movie.id ?? widget.movieId;
+      return KeyedSubtree(
+        key: key,
+        child: MovieSalesTable(
+          key: ValueKey<String>('transactions:$contentId'),
+          contentId: contentId,
+          theme: selectedThemeData,
+        ),
+      );
+    }
+
     if (_selectedTab == _purchasedUsersTab) {
       return KeyedSubtree(
         key: key,
         child: PurchasedUsersTab(
+          movie: movie,
+          theme: selectedThemeData,
+        ),
+      );
+    }
+
+    if (_selectedTab == _purchaseGiftTab) {
+      return KeyedSubtree(
+        key: key,
+        child: PurchaseGiftActivityTab(
           movie: movie,
           theme: selectedThemeData,
         ),
@@ -646,86 +771,196 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     );
   }
 
+  /// Reviews come from `GET api/content/{contentId}` (getReviewsByContentId,
+  /// `data.reviewRating.{ratingAvg, reviews}`) via
+  /// [VideoProvider.fetchRatingReviewByContentId].
   Widget _reviewsTabContent(Key key, Content movie, VideoProvider provider) {
-    final reviews = provider.ratingReviews;
+    final theme = Provider.of<ThemeProvider>(context).getTheme;
+    final reviews = [...provider.ratingReviews]
+      ..sort((a, b) => (b.createdAt ?? 0).compareTo(a.createdAt ?? 0));
+    final rated = reviews.where((r) => r.rating > 0).toList();
+    final average = provider.ratingAvg > 0
+        ? provider.ratingAvg
+        : (rated.isEmpty
+            ? 0.0
+            : rated.fold<int>(0, (sum, r) => sum + r.rating) / rated.length);
+    final visible = reviews.take(_visibleReviews).toList(growable: false);
+
     return KeyedSubtree(
       key: key,
-      child: _surfaceCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'User Reviews & Engagement',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DetailsSection(
+            theme: theme,
+            title: 'User Reviews & Ratings',
+            subtitle: 'What viewers say about this title',
+            icon: Icons.reviews_outlined,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _metricChip(
-                    'Rating', '${provider.ratingAvg.toStringAsFixed(1)} *'),
-                _metricChip('Rating Count', '${reviews.length}'),
-                _metricChip('Total Purchases',
-                    _compactNum(movie.totalPurchase ?? 0)),
-                _metricChip('Views', _compactNum(movie.views)),
-                _metricChip('Comments',
-                    _compactNum(movie.fullAttempt ?? movie.numberOfAttempt)),
+                DetailsStatGrid(
+                  theme: theme,
+                  stats: [
+                    DetailsStat(
+                      Icons.star_rounded,
+                      'Average Rating',
+                      average > 0 ? '${average.toStringAsFixed(1)} / 5' : '—',
+                    ),
+                    DetailsStat(Icons.rate_review_outlined, 'Reviews',
+                        '${reviews.length}'),
+                    DetailsStat(Icons.how_to_vote_outlined, 'Rating Count',
+                        _compactNum(movie.ratingCount)),
+                    DetailsStat(Icons.shopping_cart_outlined,
+                        'Total Purchases', _compactNum(movie.totalPurchase ?? 0)),
+                    DetailsStat(Icons.visibility_outlined, 'Views',
+                        _compactNum(movie.views)),
+                    DetailsStat(Icons.replay, 'Watch Attempts',
+                        _compactNum(movie.fullAttempt ?? movie.numberOfAttempt)),
+                  ],
+                ),
+                if (rated.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _ratingDistribution(theme, rated),
+                ],
               ],
             ),
-            const SizedBox(height: 16),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: provider.isLoadingRatingReviews
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(10),
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : reviews.isEmpty
-                      ? const Text(
-                          'No reviews available for this content.',
-                          style: TextStyle(height: 1.4),
-                        )
-                      : Column(
-                          children: reviews
-                              .map((r) => _reviewCard(r))
-                              .toList(growable: false),
+          ),
+          const SizedBox(height: 14),
+          DetailsSection(
+            theme: theme,
+            title: 'Reviews',
+            subtitle: reviews.isEmpty
+                ? null
+                : 'Newest first · ${reviews.length} total',
+            icon: Icons.forum_outlined,
+            child: provider.isLoadingRatingReviews
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: theme.primaryColor),
+                    ),
+                  )
+                : reviews.isEmpty
+                    ? Container(
+                        key: const Key('reviewsEmpty'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 28, horizontal: 16),
+                        decoration: BoxDecoration(
+                          color: theme.canvasColor.withValues(alpha: 0.03),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-            ),
-          ],
-        ),
+                        child: Column(
+                          children: [
+                            Icon(Icons.rate_review_outlined,
+                                size: 40,
+                                color:
+                                    theme.canvasColor.withValues(alpha: 0.35)),
+                            const SizedBox(height: 10),
+                            Text(
+                              'No reviews yet for this content.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color:
+                                    theme.canvasColor.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ...visible.map((r) => _reviewCard(r)),
+                          if (reviews.length > visible.length)
+                            Align(
+                              child: TextButton.icon(
+                                onPressed: () => setState(
+                                    () => _visibleReviews += _reviewPageSize),
+                                style: TextButton.styleFrom(
+                                    foregroundColor: theme.primaryColor),
+                                icon: const Icon(Icons.expand_more),
+                                label: Text(
+                                    'Show more (${reviews.length - visible.length} remaining)'),
+                              ),
+                            ),
+                        ],
+                      ),
+          ),
+        ],
       ),
     );
   }
 
+  Widget _ratingDistribution(ThemeData theme, List<RatingReviewItem> rated) {
+    final counts = List<int>.filled(6, 0);
+    for (final r in rated) {
+      counts[r.rating.clamp(1, 5)]++;
+    }
+    return Column(
+      children: [
+        for (var star = 5; star >= 1; star--)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 34,
+                  child: Text('$star ★',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: theme.canvasColor,
+                          fontWeight: FontWeight.w600)),
+                ),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      minHeight: 8,
+                      value: counts[star] / rated.length,
+                      color: Colors.amber,
+                      backgroundColor:
+                          theme.canvasColor.withValues(alpha: 0.08),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 40,
+                  child: Text('${counts[star]}',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: theme.canvasColor.withValues(alpha: 0.7))),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _reviewCard(RatingReviewItem review) {
-    final username =
-        review.username.trim().isEmpty ? 'Anonymous' : review.username.trim();
-    final title = review.title.trim().isEmpty ? 'Review' : review.title.trim();
-    final comment =
-        review.comment.trim().isEmpty ? 'No comment' : review.comment.trim();
+    final theme = Provider.of<ThemeProvider>(context).getTheme;
+    final username = review.username.trim().isEmpty
+        ? (review.userId == null ? 'Anonymous' : 'User #${review.userId}')
+        : review.username.trim();
+    final title = review.title.trim();
+    final comment = review.comment.trim();
     final dateLabel = _formatReviewDate(review.createdAt);
-    final initial = username.isEmpty ? 'A' : username.substring(0, 1);
+    final initial = username.substring(0, 1);
     final rating = review.rating.clamp(0, 5);
+    final avatarUrl = review.userProfile.trim();
 
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.04),
+        color: theme.canvasColor.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        border: Border.all(color: theme.canvasColor.withValues(alpha: 0.1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -733,12 +968,17 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
           Row(
             children: [
               CircleAvatar(
-                radius: 16,
-                backgroundColor: Colors.red.withValues(alpha: 0.22),
+                radius: 18,
+                backgroundColor: theme.primaryColor.withValues(alpha: 0.18),
+                foregroundImage: avatarUrl.startsWith('http')
+                    ? NetworkImage(avatarUrl)
+                    : null,
+                onForegroundImageError:
+                    avatarUrl.startsWith('http') ? (_, __) {} : null,
                 child: Text(
                   initial.toUpperCase(),
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: theme.canvasColor,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -750,7 +990,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                   children: [
                     Text(
                       username,
-                      style: const TextStyle(
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: theme.canvasColor,
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
@@ -758,58 +1001,47 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                     if (dateLabel.isNotEmpty)
                       Text(
                         dateLabel,
-                        style: const TextStyle(
+                        style: TextStyle(
+                          color: theme.canvasColor.withValues(alpha: 0.6),
                           fontSize: 11,
                         ),
                       ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.amber.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
-                  border:
-                      Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  '$rating/5',
-                  style: const TextStyle(
+              Wrap(
+                spacing: 1,
+                children: List.generate(
+                  5,
+                  (i) => Icon(
+                    i < rating ? Icons.star_rounded : Icons.star_border_rounded,
+                    size: 16,
                     color: Colors.amber,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 2,
-            children: List.generate(
-              5,
-              (i) => Icon(
-                i < rating ? Icons.star_rounded : Icons.star_border_rounded,
-                size: 16,
-                color: Colors.amber,
+          if (title.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              title,
+              style: TextStyle(
+                color: theme.canvasColor,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
               ),
             ),
-          ),
-          const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 6),
           Text(
-            title,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            comment,
-            style: const TextStyle(
-              height: 1.35,
-              fontSize: 12,
+            comment.isEmpty ? 'No written comment.' : comment,
+            style: TextStyle(
+              color: theme.canvasColor
+                  .withValues(alpha: comment.isEmpty ? 0.5 : 0.85),
+              fontStyle: comment.isEmpty ? FontStyle.italic : null,
+              height: 1.4,
+              fontSize: 12.5,
             ),
           ),
         ],
@@ -854,9 +1086,11 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
               _compactNum(movie.totalPurchase ?? 0),
             ),
             _metricChip('Views', _compactNum(movie.views)),
-            _metricChip('Likes', _compactNum(movie.ratingCount)),
+            // `ratingCount` is the number of ratings (was labelled "Likes"),
+            // and the attempt counters are watch attempts (was "Comments").
+            _metricChip('Rating Count', _compactNum(movie.ratingCount)),
             _metricChip(
-              'Comments',
+              'Watch Attempts',
               _compactNum(movie.fullAttempt ?? movie.numberOfAttempt),
             ),
           ],
@@ -941,11 +1175,13 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
             ElevatedButton.icon(
               onPressed: () => _showAddCastCrewDialog(context, movie, provider),
               icon: const Icon(Icons.add, size: 16),
-              label: const Text('Add Cast & Crew', style: TextStyle(fontSize: 12)),
+              label:
+                  const Text('Add Cast & Crew', style: TextStyle(fontSize: 12)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: selectedThemeData.primaryColor,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -977,11 +1213,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) =>
-                    TrailerPage(
-                      trailerUrl: movie.trailerUrl ?? '',
-                      showBackButton: true,
-                    ),
+                builder: (context) => TrailerPage(
+                  trailerUrl: movie.trailerUrl ?? '',
+                  showBackButton: true,
+                ),
               ),
             );
           },
@@ -996,11 +1231,10 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (context) =>
-                      TrailerPage(
-                        trailerUrl: movie.teaserUrl!,
-                        showBackButton: true,
-                      ),
+                  builder: (context) => TrailerPage(
+                    trailerUrl: movie.teaserUrl!,
+                    showBackButton: true,
+                  ),
                 ),
               );
             },
@@ -1245,20 +1479,20 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
             theme: theme,
             emptyText: 'No revenue share or registration details yet.',
             fields: [
-              DetailsField('Platform Percentage',
-                  percent(movie.adminIncentivePecentage),
+              DetailsField(
+                  'Platform Percentage', percent(movie.adminIncentivePecentage),
                   icon: Icons.account_balance_outlined),
               DetailsField('MediaHouse Percentage',
                   percent(movie.mediaHouseIncentivePecentage),
                   icon: Icons.business_center_outlined),
-              DetailsField('Media House Revenue',
-                  money(movie.mediaHouseRevenue),
+              DetailsField(
+                  'Media House Revenue', money(movie.mediaHouseRevenue),
                   icon: Icons.payments_outlined),
               DetailsField('Media House Gross Revenue',
                   money(movie.mediaHouseGrossRevenue),
                   icon: Icons.trending_up),
-              DetailsField('Media House Net Revenue',
-                  money(movie.mediaHouseNetRevenue),
+              DetailsField(
+                  'Media House Net Revenue', money(movie.mediaHouseNetRevenue),
                   icon: Icons.savings_outlined),
               DetailsField('Registration Fee Paid',
                   detailsBool(movie.registrationFeePaid),
@@ -1371,7 +1605,18 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                 context: context,
                 builder: (_) => Dialog(
                   backgroundColor: Colors.black,
-                  child: InteractiveViewer(child: Image.network(certUrl)),
+                  child: InteractiveViewer(
+                    child: Image.network(
+                      certUrl,
+                      errorBuilder: (_, __, ___) => const Padding(
+                        padding: EdgeInsets.all(32),
+                        child: Text(
+                          'Certificate unavailable',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               );
             },
@@ -1502,9 +1747,14 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
           separatorBuilder: (_, __) => const SizedBox(width: 10),
           itemBuilder: (context, index) {
             final item = apiCast[index];
-            final name = (item['name'] ?? item['castName'] ?? '').toString().trim();
-            final role = (item['role'] ?? item['castRole'] ?? '').toString().trim();
-            final image = (item['image'] ?? item['imageUrl'] ?? item['castImage'] ?? '').toString().trim();
+            final name =
+                (item['name'] ?? item['castName'] ?? '').toString().trim();
+            final role =
+                (item['role'] ?? item['castRole'] ?? '').toString().trim();
+            final image =
+                (item['image'] ?? item['imageUrl'] ?? item['castImage'] ?? '')
+                    .toString()
+                    .trim();
             return SizedBox(
               width: 84,
               child: Column(
@@ -1514,22 +1764,27 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                       CircleAvatar(
                         radius: 30,
                         backgroundColor: _avatarColor(index),
-                        backgroundImage:
+                        // Photo in front; the initials underneath show when
+                        // there is no photo or it fails to load.
+                        foregroundImage:
                             image.isNotEmpty ? NetworkImage(image) : null,
-                        child: image.isEmpty
-                            ? Text(
-                                _initials(name),
-                                style: TextStyle(
-                                  color: selectedThemeData.cardColor,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              )
-                            : null,
+                        onForegroundImageError:
+                            image.isNotEmpty ? (_, __) {} : null,
+                        child: Text(
+                          _initials(name),
+                          // White on the coloured avatar in both themes
+                          // (cardColor was invisible in dark mode).
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                       Positioned(
                         right: 0,
                         bottom: 0,
                         child: InkWell(
+                          key: Key('castEditButton:$index'),
                           onTap: () => _showEditCastCrewDialog(
                               context, item, movie, provider),
                           child: Container(
@@ -1578,7 +1833,9 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     final cast =
         (movie.castList ?? []).where((e) => e.trim().isNotEmpty).toList();
     if (cast.isEmpty) {
-      return const Text('N/A', style: TextStyle(color: Colors.white70));
+      return Text('N/A',
+          style: TextStyle(
+              color: selectedThemeData.canvasColor.withValues(alpha: 0.7)));
     }
 
     return SizedBox(
@@ -1618,6 +1875,7 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                       right: 0,
                       bottom: 0,
                       child: InkWell(
+                        key: Key('castEditButton:legacy:$index'),
                         onTap: () => _showEditCastCrewDialog(
                             context, fallbackItem, movie, provider),
                         child: Container(
@@ -1659,7 +1917,8 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     Content movie,
     VideoProvider provider,
   ) {
-    final selectedThemeData = Provider.of<ThemeProvider>(context, listen: false).getTheme;
+    final selectedThemeData =
+        Provider.of<ThemeProvider>(context, listen: false).getTheme;
     final nameController = TextEditingController();
     final roleController = TextEditingController();
     final descriptionController = TextEditingController();
@@ -1687,7 +1946,8 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                     selectedImageFile = result.files.single;
                     isUploadingImage = true;
                   });
-                  final url = await provider.uploadSingleImageFile(selectedImageFile!);
+                  final url =
+                      await provider.uploadSingleImageFile(selectedImageFile!);
                   setDialogState(() {
                     if (url != null && url.isNotEmpty) {
                       uploadedImageUrl = url;
@@ -1699,7 +1959,8 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                 setDialogState(() {
                   isUploadingImage = false;
                 });
-                CustomToast.show(dialogContext, 'Failed to pick image: $e', isSuccess: false);
+                CustomToast.show(dialogContext, 'Failed to pick image: $e',
+                    isSuccess: false);
               }
             }
 
@@ -1707,7 +1968,8 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
               final name = nameController.text.trim();
               final role = roleController.text.trim();
               if (name.isEmpty || role.isEmpty) {
-                CustomToast.show(dialogContext, 'Please enter name and role.', isSuccess: false);
+                CustomToast.show(dialogContext, 'Please enter name and role.',
+                    isSuccess: false);
                 return;
               }
 
@@ -1716,7 +1978,8 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
               });
 
               if (selectedImageFile != null && uploadedImageUrl.isEmpty) {
-                final url = await provider.uploadSingleImageFile(selectedImageFile!);
+                final url =
+                    await provider.uploadSingleImageFile(selectedImageFile!);
                 if (url != null && url.isNotEmpty) {
                   uploadedImageUrl = url;
                 }
@@ -1745,7 +2008,8 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
 
             return Dialog(
               backgroundColor: selectedThemeData.cardColor,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
               child: Container(
                 width: 420,
                 padding: const EdgeInsets.all(20),
@@ -1766,8 +2030,11 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                             ),
                           ),
                           IconButton(
-                            icon: Icon(Icons.close, color: selectedThemeData.canvasColor),
-                            onPressed: isSaving ? null : () => Navigator.of(dialogContext).pop(),
+                            icon: Icon(Icons.close,
+                                color: selectedThemeData.canvasColor),
+                            onPressed: isSaving
+                                ? null
+                                : () => Navigator.of(dialogContext).pop(),
                           ),
                         ],
                       ),
@@ -1777,31 +2044,41 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                           children: [
                             CircleAvatar(
                               radius: 40,
-                              backgroundColor: selectedThemeData.primaryColor.withOpacity(0.15),
+                              backgroundColor: selectedThemeData.primaryColor
+                                  .withOpacity(0.15),
                               backgroundImage: uploadedImageUrl.isNotEmpty
                                   ? NetworkImage(uploadedImageUrl)
-                                  : (selectedImageFile != null && selectedImageFile!.bytes != null
+                                  : (selectedImageFile != null &&
+                                          selectedImageFile!.bytes != null
                                       ? MemoryImage(selectedImageFile!.bytes!)
                                       : null) as ImageProvider?,
                               child: isUploadingImage
-                                  ? const CircularProgressIndicator(strokeWidth: 2)
-                                  : (uploadedImageUrl.isEmpty && selectedImageFile == null
-                                      ? Icon(Icons.person, size: 40, color: selectedThemeData.primaryColor)
+                                  ? const CircularProgressIndicator(
+                                      strokeWidth: 2)
+                                  : (uploadedImageUrl.isEmpty &&
+                                          selectedImageFile == null
+                                      ? Icon(Icons.person,
+                                          size: 40,
+                                          color: selectedThemeData.primaryColor)
                                       : null),
                             ),
                             Positioned(
                               right: 0,
                               bottom: 0,
                               child: InkWell(
-                                onTap: (isSaving || isUploadingImage) ? null : pickImage,
+                                onTap: (isSaving || isUploadingImage)
+                                    ? null
+                                    : pickImage,
                                 child: Container(
                                   padding: const EdgeInsets.all(6),
                                   decoration: BoxDecoration(
                                     color: selectedThemeData.primaryColor,
                                     shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white, width: 2),
+                                    border: Border.all(
+                                        color: Colors.white, width: 2),
                                   ),
-                                  child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
+                                  child: const Icon(Icons.camera_alt,
+                                      size: 14, color: Colors.white),
                                 ),
                               ),
                             ),
@@ -1815,7 +2092,9 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                         style: TextStyle(color: selectedThemeData.canvasColor),
                         decoration: InputDecoration(
                           labelText: 'Name *',
-                          labelStyle: TextStyle(color: selectedThemeData.canvasColor.withOpacity(0.7)),
+                          labelStyle: TextStyle(
+                              color: selectedThemeData.canvasColor
+                                  .withOpacity(0.7)),
                           border: const OutlineInputBorder(),
                         ),
                       ),
@@ -1826,7 +2105,9 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                         style: TextStyle(color: selectedThemeData.canvasColor),
                         decoration: InputDecoration(
                           labelText: 'Role / Designation *',
-                          labelStyle: TextStyle(color: selectedThemeData.canvasColor.withOpacity(0.7)),
+                          labelStyle: TextStyle(
+                              color: selectedThemeData.canvasColor
+                                  .withOpacity(0.7)),
                           border: const OutlineInputBorder(),
                         ),
                       ),
@@ -1838,7 +2119,9 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                         style: TextStyle(color: selectedThemeData.canvasColor),
                         decoration: InputDecoration(
                           labelText: 'Description (Optional)',
-                          labelStyle: TextStyle(color: selectedThemeData.canvasColor.withOpacity(0.7)),
+                          labelStyle: TextStyle(
+                              color: selectedThemeData.canvasColor
+                                  .withOpacity(0.7)),
                           border: const OutlineInputBorder(),
                         ),
                       ),
@@ -1847,23 +2130,32 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           TextButton(
-                            onPressed: isSaving ? null : () => Navigator.of(dialogContext).pop(),
-                            child: Text('Cancel', style: TextStyle(color: selectedThemeData.canvasColor)),
+                            onPressed: isSaving
+                                ? null
+                                : () => Navigator.of(dialogContext).pop(),
+                            child: Text('Cancel',
+                                style: TextStyle(
+                                    color: selectedThemeData.canvasColor)),
                           ),
                           const SizedBox(width: 12),
                           ElevatedButton(
-                            onPressed: (isSaving || isUploadingImage) ? null : onAddPressed,
+                            onPressed: (isSaving || isUploadingImage)
+                                ? null
+                                : onAddPressed,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: selectedThemeData.primaryColor,
                               foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 20, vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8)),
                             ),
                             child: isSaving
                                 ? const SizedBox(
                                     width: 16,
                                     height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2, color: Colors.white),
                                   )
                                 : const Text('Add'),
                           ),
@@ -1880,244 +2172,19 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     );
   }
 
-  void _showEditCastCrewDialog(
+  Future<void> _showEditCastCrewDialog(
     BuildContext pageContext,
     Map<String, dynamic> item,
     Content movie,
     VideoProvider provider,
-  ) {
-    final selectedThemeData = Provider.of<ThemeProvider>(context, listen: false).getTheme;
-
-    final int castId = int.tryParse(item['castId']?.toString() ?? item['id']?.toString() ?? '0') ?? 0;
-    final int contentId = int.tryParse(item['contentId']?.toString() ?? '0') ?? widget.movieId;
-    final String initialName = (item['name'] ?? item['castName'] ?? '').toString();
-    final String initialRole = (item['role'] ?? item['castRole'] ?? '').toString();
-    final String initialDesc = (item['description'] ?? '').toString();
-    final String initialImage = (item['image'] ?? item['imageUrl'] ?? item['castImage'] ?? '').toString();
-    final int seasonId = int.tryParse(item['seasonId']?.toString() ?? '0') ?? 0;
-    final int shortId = int.tryParse(item['shortId']?.toString() ?? '0') ?? 0;
-
-    final nameController = TextEditingController(text: initialName);
-    final roleController = TextEditingController(text: initialRole);
-    final descriptionController = TextEditingController(text: initialDesc);
-
-    PlatformFile? selectedImageFile;
-    String currentImageUrl = initialImage;
-    bool isUploadingImage = false;
-    bool isSaving = false;
-
-    showDialog(
-      context: pageContext,
-      barrierDismissible: !isSaving,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            Future<void> pickImage() async {
-              try {
-                final result = await FilePicker.platform.pickFiles(
-                  type: FileType.custom,
-                  allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
-                  withData: true,
-                );
-                if (result != null && result.files.isNotEmpty) {
-                  setDialogState(() {
-                    selectedImageFile = result.files.single;
-                    isUploadingImage = true;
-                  });
-                  final url = await provider.uploadSingleImageFile(selectedImageFile!);
-                  setDialogState(() {
-                    if (url != null && url.isNotEmpty) {
-                      currentImageUrl = url;
-                    }
-                    isUploadingImage = false;
-                  });
-                }
-              } catch (e) {
-                setDialogState(() {
-                  isUploadingImage = false;
-                });
-                CustomToast.show(dialogContext, 'Failed to pick image: $e', isSuccess: false);
-              }
-            }
-
-            Future<void> onUpdatePressed() async {
-              final name = nameController.text.trim();
-              final role = roleController.text.trim();
-              if (name.isEmpty || role.isEmpty) {
-                CustomToast.show(dialogContext, 'Please enter name and role.', isSuccess: false);
-                return;
-              }
-
-              setDialogState(() {
-                isSaving = true;
-              });
-
-              if (selectedImageFile != null && currentImageUrl == initialImage) {
-                final url = await provider.uploadSingleImageFile(selectedImageFile!);
-                if (url != null && url.isNotEmpty) {
-                  currentImageUrl = url;
-                }
-              }
-
-              final success = await provider.updateCastMember(
-                dialogContext,
-                castId: castId,
-                contentId: contentId > 0 ? contentId : widget.movieId,
-                name: name,
-                role: role,
-                description: descriptionController.text.trim(),
-                image: currentImageUrl,
-                seasonId: seasonId,
-                shortId: shortId,
-              );
-
-              if (success) {
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                }
-                await _fetchData();
-              } else {
-                setDialogState(() {
-                  isSaving = false;
-                });
-              }
-            }
-
-            return Dialog(
-              backgroundColor: selectedThemeData.cardColor,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: Container(
-                width: 420,
-                padding: const EdgeInsets.all(20),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Edit Cast & Crew',
-                            style: TextStyle(
-                              color: selectedThemeData.primaryColor,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          IconButton(
-                            icon: Icon(Icons.close, color: selectedThemeData.canvasColor),
-                            onPressed: isSaving ? null : () => Navigator.of(dialogContext).pop(),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      Center(
-                        child: Stack(
-                          children: [
-                            CircleAvatar(
-                              radius: 40,
-                              backgroundColor: selectedThemeData.primaryColor.withOpacity(0.15),
-                              backgroundImage: currentImageUrl.isNotEmpty
-                                  ? NetworkImage(currentImageUrl)
-                                  : (selectedImageFile != null && selectedImageFile!.bytes != null
-                                      ? MemoryImage(selectedImageFile!.bytes!)
-                                      : null) as ImageProvider?,
-                              child: isUploadingImage
-                                  ? const CircularProgressIndicator(strokeWidth: 2)
-                                  : (currentImageUrl.isEmpty && selectedImageFile == null
-                                      ? Icon(Icons.person, size: 40, color: selectedThemeData.primaryColor)
-                                      : null),
-                            ),
-                            Positioned(
-                              right: 0,
-                              bottom: 0,
-                              child: InkWell(
-                                onTap: (isSaving || isUploadingImage) ? null : pickImage,
-                                child: Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    color: selectedThemeData.primaryColor,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: Colors.white, width: 2),
-                                  ),
-                                  child: const Icon(Icons.camera_alt, size: 14, color: Colors.white),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      TextField(
-                        controller: nameController,
-                        enabled: !isSaving,
-                        style: TextStyle(color: selectedThemeData.canvasColor),
-                        decoration: InputDecoration(
-                          labelText: 'Name *',
-                          labelStyle: TextStyle(color: selectedThemeData.canvasColor.withOpacity(0.7)),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: roleController,
-                        enabled: !isSaving,
-                        style: TextStyle(color: selectedThemeData.canvasColor),
-                        decoration: InputDecoration(
-                          labelText: 'Role / Designation *',
-                          labelStyle: TextStyle(color: selectedThemeData.canvasColor.withOpacity(0.7)),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: descriptionController,
-                        enabled: !isSaving,
-                        maxLines: 2,
-                        style: TextStyle(color: selectedThemeData.canvasColor),
-                        decoration: InputDecoration(
-                          labelText: 'Description (Optional)',
-                          labelStyle: TextStyle(color: selectedThemeData.canvasColor.withOpacity(0.7)),
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: isSaving ? null : () => Navigator.of(dialogContext).pop(),
-                            child: Text('Cancel', style: TextStyle(color: selectedThemeData.canvasColor)),
-                          ),
-                          const SizedBox(width: 12),
-                          ElevatedButton(
-                            onPressed: (isSaving || isUploadingImage) ? null : onUpdatePressed,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: selectedThemeData.primaryColor,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                            child: isSaving
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                  )
-                                : const Text('Update'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+  ) async {
+    final saved = await showCastCrewEditDialog(
+      pageContext,
+      item: item,
+      provider: provider,
+      fallbackContentId: widget.movieId,
     );
+    if (saved != null && mounted) await _fetchData();
   }
 
   Widget _surfaceCard({Widget? child, EdgeInsets? padding}) {
@@ -2208,9 +2275,9 @@ class _MovieDetailsPageState extends State<MovieDetailsPage>
     return Container(
       color: selectedThemeData.cardColor,
       alignment: Alignment.center,
-      child: const Icon(
+      child: Icon(
         Icons.movie_creation_outlined,
-        color: Colors.white38,
+        color: selectedThemeData.canvasColor.withValues(alpha: 0.38),
         size: 52,
       ),
     );

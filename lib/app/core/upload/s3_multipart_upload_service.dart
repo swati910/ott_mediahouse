@@ -191,7 +191,9 @@ class S3MultipartUploadTask {
   static String _ensureQuotedETag(String etag) {
     final trimmed = etag.trim();
     if (trimmed.isEmpty) return trimmed;
-    if (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) {
+    if (trimmed.startsWith('"') &&
+        trimmed.endsWith('"') &&
+        trimmed.length >= 2) {
       return trimmed;
     }
     final clean = trimmed.replaceAll('"', '');
@@ -242,7 +244,8 @@ class S3MultipartUploadTask {
   /// reports one, in bytes) with the original file size. Returns an error
   /// message on mismatch, null when they match or no size is reported.
   @visibleForTesting
-  static String? completedSizeMismatch(Map<String, dynamic> data, int fileSize) {
+  static String? completedSizeMismatch(
+      Map<String, dynamic> data, int fileSize) {
     if (fileSize <= 0) return null;
     for (final key in const ['fileSize', 'contentLength', 'sizeInBytes']) {
       final reported = int.tryParse('${data[key] ?? ''}');
@@ -345,12 +348,14 @@ class S3MultipartUploadTask {
       _lastLoggedPct = pct;
       _lastProgressLogTime = now;
 
-      final samplePart = partBytesInFlight.isNotEmpty ? partBytesInFlight.keys.first : 1;
+      final samplePart =
+          partBytesInFlight.isNotEmpty ? partBytesInFlight.keys.first : 1;
       final sampleBytes = partBytesInFlight[samplePart] ?? 0;
       final samplePartSize = (samplePart * partSize > fileSize)
           ? max(0, fileSize - (samplePart - 1) * partSize)
           : partSize;
-      final samplePartPct = samplePartSize > 0 ? (sampleBytes / samplePartSize) * 100.0 : 0.0;
+      final samplePartPct =
+          samplePartSize > 0 ? (sampleBytes / samplePartSize) * 100.0 : 0.0;
 
       debugPrint('''
 [MovieUpload] Part Upload Progress
@@ -384,7 +389,9 @@ activeUploads: ${GlobalS3ConcurrencyLimiter._activeRequests}''');
   @visibleForTesting
   static String? initiateContentId(String cid) {
     final clean = cid.trim();
-    if (clean.isEmpty || clean == 'null' || clean == 'undefined' ||
+    if (clean.isEmpty ||
+        clean == 'null' ||
+        clean == 'undefined' ||
         clean == '0') {
       return null;
     }
@@ -666,7 +673,8 @@ BODY: ${response.body}
           final pNum = p['partNumber'];
           final eTag = p['eTag']?.toString();
           if (pNum != null && eTag != null && eTag.isNotEmpty) {
-            completedETags[int.parse(pNum.toString())] = _ensureQuotedETag(eTag);
+            completedETags[int.parse(pNum.toString())] =
+                _ensureQuotedETag(eTag);
           }
         }
       }
@@ -746,7 +754,8 @@ BODY: ${response.body}
         if (_cancelRequested) {
           return;
         }
-        final detail = _lastFailureReason != null ? ': $_lastFailureReason' : '';
+        final detail =
+            _lastFailureReason != null ? ': $_lastFailureReason' : '';
         _setError(
             'Part upload failed after multiple retry attempts$detail. You can click Retry to continue.');
         return;
@@ -937,8 +946,7 @@ activeUploads: ${GlobalS3ConcurrencyLimiter._activeRequests}''');
     String targetUrl = url;
     final bool proxyRewriteDetected = isLocalhost && useLocalDevProxy;
     if (proxyRewriteDetected) {
-      targetUrl =
-          'http://127.0.0.1:8089/proxy?url=${Uri.encodeComponent(url)}';
+      targetUrl = 'http://127.0.0.1:8089/proxy?url=${Uri.encodeComponent(url)}';
     }
 
     final targetUri = Uri.tryParse(targetUrl);
@@ -1019,7 +1027,8 @@ activeUploads: ${GlobalS3ConcurrencyLimiter._activeRequests}''');
             } else if (rawResult is Uint8List) {
               chunkBytes = rawResult;
             } else {
-              chunkBytes = Uint8List.fromList(List<int>.from(rawResult as dynamic));
+              chunkBytes =
+                  Uint8List.fromList(List<int>.from(rawResult as dynamic));
             }
             final md5Hex = md5.convert(chunkBytes).toString();
             eTag = '"$md5Hex"';
@@ -1258,7 +1267,8 @@ body: ${response.body}''');
         bodyJson = jsonDecode(response.body) as Map<String, dynamic>;
         data = bodyJson['data'] as Map<String, dynamic>? ?? bodyJson;
       } catch (_) {
-        _setError('Upload completed but the server response could not be read.');
+        _setError(
+            'Upload completed but the server response could not be read.');
         _completingInProgress = false;
         return;
       }
@@ -1350,7 +1360,8 @@ s3Key: $key
     // 2. Required diagnostic logging (Section 9)
     debugPrint(
         '[MultipartUpload] Cancellation Requested: taskId=$localTaskId, fileName=$fileName, completedParts=${completedETags.length}/$totalParts');
-    debugPrint('[MultipartUpload] Upload Session ID: ${uploadSessionId ?? 'none'}');
+    debugPrint(
+        '[MultipartUpload] Upload Session ID: ${uploadSessionId ?? 'none'}');
     debugPrint('[MultipartUpload] Active Parts Stopped: $stoppedPartsCount');
 
     // If no backend session was initiated, simply clean up local state
@@ -1369,9 +1380,8 @@ s3Key: $key
     // 3. Determine which Abort API to use (Section 4)
     // Use POST /api/video/multipart/abort when S3 uploadId and key are present for full cleanup
     // Use DELETE /api/video/multipart/{uploadSessionId} when identifying from session ID alone
-    final bool useBodyApi = !preferSessionIdAbort &&
-        uploadId.isNotEmpty &&
-        key.isNotEmpty;
+    final bool useBodyApi =
+        !preferSessionIdAbort && uploadId.isNotEmpty && key.isNotEmpty;
 
     final String selectedApi;
     final String endpoint;
@@ -1467,8 +1477,7 @@ body: $responseBody''');
         debugPrint('[MultipartUpload] ⚠️ Abort server error: HTTP $statusCode');
       }
     } catch (e) {
-      failureReason =
-          'Network or connection error while cancelling upload: $e';
+      failureReason = 'Network or connection error while cancelling upload: $e';
       debugPrint('[MultipartUpload] ❌ Exception during abort request: $e');
     }
 

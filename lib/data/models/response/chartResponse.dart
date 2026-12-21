@@ -25,11 +25,13 @@ class ChartResponse {
       );
 
   Map<String, dynamic> toJson() => {
-    "message": message,
-    "data": data == null ? [] : List<dynamic>.from(data!.map((x) => x.toJson())),
-    "statusCode": statusCode,
-    "success": success,
-  };
+        "message": message,
+        "data": data == null
+            ? []
+            : List<dynamic>.from(data!.map((x) => x.toJson())),
+        "statusCode": statusCode,
+        "success": success,
+      };
 }
 
 class Datum {
@@ -51,7 +53,7 @@ class Datum {
       );
 
   Map<String, dynamic> toJson() => {
-    "label": label,
-    "value": value,
-  };
+        "label": label,
+        "value": value,
+      };
 }

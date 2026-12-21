@@ -1,3 +1,4 @@
+import 'package:media_house/app/widget/firm_type_dropdown.dart';
 import 'package:flutter/material.dart';
 import 'package:media_house/app/provider/sign_up_provider.dart';
 import 'package:media_house/app/provider/themeProvider.dart';
@@ -16,13 +17,6 @@ class SignUpPage extends StatefulWidget {
 }
 
 class _SignUpPageState extends State<SignUpPage> {
-  static const List<String> _firmTypeOptions = [
-    'Private Limited',
-    'LLP',
-    'Partnership',
-    'Proprietory',
-    'Other',
-  ];
 
   static const List<String> _designationOptions = [
     'Owner',
@@ -246,8 +240,9 @@ class _SignUpPageState extends State<SignUpPage> {
               ),
               child: Center(
                 child: SizedBox(
-                  width:
-                      ResponsiveWidget.isMobile(context) ? double.infinity : 700,
+                  width: ResponsiveWidget.isMobile(context)
+                      ? double.infinity
+                      : 700,
                   child: Consumer<SignUpProvider>(
                     builder: (context, signUpProvider, child) {
                       return Column(
@@ -292,8 +287,8 @@ class _SignUpPageState extends State<SignUpPage> {
                                           Text(
                                             _stepTitle,
                                             style: TextStyle(
-                                              color:
-                                                  selectedThemeData.primaryColor,
+                                              color: selectedThemeData
+                                                  .primaryColor,
                                               fontSize: 28,
                                               fontWeight: FontWeight.bold,
                                             ),
@@ -479,6 +474,20 @@ class _SignUpPageState extends State<SignUpPage> {
 
     if (isDigitsOnly && !RegExp(r'^\d+$').hasMatch(text)) {
       return '$label must contain digits only';
+    }
+
+    // Same formats as Edit Profile, so registration does not accept values
+    // the profile would later reject. Validation only: the value is
+    // submitted unchanged.
+    if (key == 'bankIFSCNumber' &&
+        !RegExp(r'^[A-Z]{4}0[A-Z0-9]{6}$').hasMatch(text.toUpperCase())) {
+      return 'Enter a valid 11-digit IFSC code (e.g. HDFC0001234)';
+    }
+    if (key == 'bankAccountNumber' && !RegExp(r'^[0-9]{9,18}$').hasMatch(text)) {
+      return 'Account number must be between 9 and 18 digits';
+    }
+    if (key == 'pincode' && !RegExp(r'^[0-9]{6}$').hasMatch(text)) {
+      return 'Enter a valid 6-digit PIN code';
     }
 
     return null;
@@ -770,7 +779,8 @@ class _SignUpPageState extends State<SignUpPage> {
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    const Icon(Icons.error_outline, color: Colors.red, size: 18),
+                    const Icon(Icons.error_outline,
+                        color: Colors.red, size: 18),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
@@ -890,7 +900,8 @@ class _SignUpPageState extends State<SignUpPage> {
               color: Colors.red.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.picture_as_pdf, color: Colors.red, size: 28),
+            child:
+                const Icon(Icons.picture_as_pdf, color: Colors.red, size: 28),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1154,101 +1165,18 @@ class _SignUpPageState extends State<SignUpPage> {
 
   Widget _buildFirmTypeField(SignUpProvider provider, ThemeData themeData) {
     final controller = provider.controller('firmType');
-    final selectedValue = controller.text.trim();
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: RichText(
-              text: TextSpan(
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: themeData.canvasColor,
-                ),
-                children: const [
-                  TextSpan(text: 'Firm Type'),
-                  TextSpan(
-                    text: ' *',
-                    style: TextStyle(color: Colors.red),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          DropdownButtonFormField<String>(
-            initialValue: selectedValue.isEmpty ? null : selectedValue,
-            items: _firmTypeOptions
-                .map(
-                  (type) => DropdownMenuItem<String>(
-                    value: type,
-                    child: Text(type),
-                  ),
-                )
-                .toList(growable: false),
-            onChanged: (value) {
-              controller.text = value ?? '';
-            },
-            validator: (value) {
-              if (!_shouldValidateCurrentStep) return null;
-              if ((value ?? '').trim().isEmpty) {
-                return 'Firm Type is required';
-              }
-              return null;
-            },
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: themeData.inputDecorationTheme.fillColor ??
-                  themeData.cardColor.withValues(alpha: 0.05),
-              hintText: 'Select Firm Type',
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 14,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                  color: themeData.dividerColor,
-                  width: 1,
-                ),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                  color: themeData.dividerColor.withValues(alpha: 0.6),
-                  width: 1,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                  color: themeData.primaryColor,
-                  width: 1.5,
-                ),
-              ),
-              errorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: Colors.red,
-                  width: 1.2,
-                ),
-              ),
-              focusedErrorBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: Colors.red,
-                  width: 1.5,
-                ),
-              ),
-            ),
-            dropdownColor: themeData.cardColor,
-          ),
-        ],
-      ),
+    // The shared Firm Type dropdown (same options, values and look in
+    // registration and Edit Profile).
+    return FirmTypeDropdown(
+      value: controller.text.trim(),
+      onChanged: (value) => setState(() => controller.text = value),
+      validator: (value) {
+        if (!_shouldValidateCurrentStep) return null;
+        if ((value ?? '').trim().isEmpty) {
+          return 'Firm Type is required';
+        }
+        return null;
+      },
     );
   }
 

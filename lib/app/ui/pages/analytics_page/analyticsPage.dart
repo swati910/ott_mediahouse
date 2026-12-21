@@ -12,6 +12,10 @@ import 'package:media_house/app/provider/themeProvider.dart';
 
 import '../../../core/utils/sharepreferences.dart';
 import '../../../core/utils/currency_formatter.dart';
+import 'analytics_colors.dart';
+import 'analytics_summary_card.dart';
+import 'mini_series_analytics_section.dart';
+import 'movie_revenue_analytics_section.dart';
 
 class AnalyticsPage extends StatefulWidget {
   const AnalyticsPage({super.key});
@@ -33,6 +37,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   final TextEditingController _talukaController = TextEditingController();
   final TextEditingController _cityController = TextEditingController();
   DateTimeRange? _reportDateRange;
+  int _miniSeriesReloadKey = 0;
 
   static const List<String> _contentTypeOptions = [
     'ALL',
@@ -111,51 +116,12 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
   }) {
     var selectedThemeData =
         Provider.of<ThemeProvider>(context, listen: true).getTheme;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: selectedThemeData.cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.25)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color:
-                        selectedThemeData.primaryColor.withValues(alpha: 0.75),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: selectedThemeData.primaryColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return AnalyticsSummaryCard(
+      theme: selectedThemeData,
+      title: title,
+      value: value,
+      icon: icon,
+      color: color,
     );
   }
 
@@ -174,7 +140,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   Text(
                     "Content Performance",
                     style: TextStyle(
-                      color: selectedThemeData.primaryColor,
+                      color: analyticsAccentText(selectedThemeData),
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
                     ),
@@ -197,11 +163,17 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
               alignment: WrapAlignment.end,
               children: [
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: analyticsAccentText(selectedThemeData),
+                  ),
                   onPressed: _toggleSortCriteria,
                   icon: const Icon(Icons.swap_horiz),
                   label: Text(_sortByRevenue ? "Sort: Revenue" : "Sort: Name"),
                 ),
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: analyticsAccentText(selectedThemeData),
+                  ),
                   onPressed: _toggleSortOrder,
                   icon: Icon(_isAscending
                       ? Icons.arrow_upward_rounded
@@ -253,7 +225,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                         dataRowMaxHeight: 68,
                         headingTextStyle: TextStyle(
                           fontWeight: FontWeight.w800,
-                          color: selectedThemeData.primaryColor,
+                          color: analyticsAccentText(selectedThemeData),
                           fontSize: 12,
                         ),
                         dataTextStyle: TextStyle(
@@ -325,6 +297,10 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                 )),
                                 DataCell(
                                   TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: analyticsAccentText(
+                                          selectedThemeData),
+                                    ),
                                     onPressed: movie.views == null
                                         ? null
                                         : () {
@@ -440,13 +416,13 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.green.withValues(alpha: 0.1),
+        color: analyticsMoneyColor(selectedThemeData).withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         value,
-        style: const TextStyle(
-          color: Colors.green,
+        style: TextStyle(
+          color: analyticsMoneyColor(selectedThemeData),
           fontWeight: FontWeight.w800,
           fontSize: 12,
         ),
@@ -674,8 +650,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                 child: Text(
                                   "No country found.",
                                   style: TextStyle(
-                                    color: theme.primaryColor
-                                        .withValues(alpha: 0.65),
+                                    color: analyticsSecondaryText(theme),
                                   ),
                                 ),
                               )
@@ -720,6 +695,12 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
     return selected;
   }
 
+  /// Floating label / suffix-icon colour of the report filter fields: the
+  /// brand red in Light, a lighter readable tint of it in Dark.
+  Color _filterLabelColor(ThemeData theme) => analyticsIsDark(theme)
+      ? analyticsAccentText(theme)
+      : theme.primaryColor.withValues(alpha: 0.75);
+
   Widget _buildReportFilters(GraphProvider provider, ThemeData theme) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -751,7 +732,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   decoration: InputDecoration(
                     labelText: "Content Type",
                     labelStyle: TextStyle(
-                      color: theme.primaryColor.withValues(alpha: 0.75),
+                      color: _filterLabelColor(theme),
                     ),
                     border: const OutlineInputBorder(),
                     enabledBorder: OutlineInputBorder(
@@ -811,7 +792,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   decoration: InputDecoration(
                     labelText: "Country",
                     labelStyle: TextStyle(
-                      color: theme.primaryColor.withValues(alpha: 0.75),
+                      color: _filterLabelColor(theme),
                     ),
                     border: const OutlineInputBorder(),
                     enabledBorder: OutlineInputBorder(
@@ -821,7 +802,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     ),
                     suffixIcon: Icon(
                       Icons.search,
-                      color: theme.primaryColor.withValues(alpha: 0.85),
+                      color: _filterLabelColor(theme),
                     ),
                   ),
                   child: Text(
@@ -856,7 +837,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   decoration: InputDecoration(
                     labelText: "State",
                     labelStyle: TextStyle(
-                      color: theme.primaryColor.withValues(alpha: 0.75),
+                      color: _filterLabelColor(theme),
                     ),
                     border: const OutlineInputBorder(),
                     enabled: _reportCountry.isNotEmpty,
@@ -867,7 +848,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     ),
                     suffixIcon: Icon(
                       Icons.search,
-                      color: theme.primaryColor.withValues(alpha: 0.85),
+                      color: _filterLabelColor(theme),
                     ),
                   ),
                   child: Text(
@@ -933,7 +914,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   decoration: InputDecoration(
                     labelText: "Age Group",
                     labelStyle: TextStyle(
-                      color: theme.primaryColor.withValues(alpha: 0.75),
+                      color: _filterLabelColor(theme),
                     ),
                     border: const OutlineInputBorder(),
                     enabledBorder: OutlineInputBorder(
@@ -973,7 +954,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   decoration: InputDecoration(
                     labelText: "Gender",
                     labelStyle: TextStyle(
-                      color: theme.primaryColor.withValues(alpha: 0.75),
+                      color: _filterLabelColor(theme),
                     ),
                     border: const OutlineInputBorder(),
                     enabledBorder: OutlineInputBorder(
@@ -1015,7 +996,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                   ),
                 ),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: theme.primaryColor,
+                  foregroundColor: analyticsAccentText(theme),
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
                   side: BorderSide(color: theme.dividerColor),
@@ -1036,6 +1017,9 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                 onPressed: _clearReportFilters,
                 icon: const Icon(Icons.refresh),
                 label: const Text("Reset"),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: analyticsAccentText(theme),
+                ),
               ),
             ),
           ],
@@ -1089,12 +1073,16 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontWeight: FontWeight.w800,
-                            color: selectedThemeData.primaryColor,
+                            color: analyticsAccentText(selectedThemeData),
                             fontSize: 15,
                           ),
                         ),
                       ),
                       TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor:
+                              analyticsAccentText(selectedThemeData),
+                        ),
                         onPressed: movie.views == null
                             ? null
                             : () {
@@ -1227,7 +1215,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
           Text(
             value,
             style: TextStyle(
-              color: theme.primaryColor,
+              color: analyticsAccentText(theme),
               fontWeight: FontWeight.w800,
               fontSize: 13,
             ),
@@ -1399,7 +1387,10 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
           );
 
           return RefreshIndicator(
-            onRefresh: _initData,
+            onRefresh: () async {
+              setState(() => _miniSeriesReloadKey++);
+              await _initData();
+            },
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
@@ -1411,26 +1402,32 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
-                      color: selectedThemeData.primaryColor,
+                      color: analyticsAccentText(selectedThemeData),
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     "Monitor performance and revenue across all published content.",
                     style: TextStyle(
-                      color:
-                          selectedThemeData.primaryColor.withValues(alpha: 0.7),
+                      color: analyticsSecondaryText(selectedThemeData),
                     ),
                   ),
                   const SizedBox(height: 16),
                   _buildDashboardCards(mediaHouseProvider, selectedThemeData),
+                  const SizedBox(height: 20),
+                  MiniSeriesAnalyticsSection(
+                    key: ValueKey(_miniSeriesReloadKey),
+                    theme: selectedThemeData,
+                  ),
+                  const SizedBox(height: 20),
+                  MovieRevenueAnalyticsSection(theme: selectedThemeData),
                   const SizedBox(height: 14),
                   Text(
                     "Performance Overview",
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: selectedThemeData.primaryColor,
+                      color: analyticsAccentText(selectedThemeData),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -1452,7 +1449,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: selectedThemeData.primaryColor,
+                      color: analyticsAccentText(selectedThemeData),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -1494,9 +1491,13 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: provider.isLoadingReportData
-                          ? const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 24),
-                              child: Center(child: CircularProgressIndicator()),
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 24),
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: analyticsAccentText(selectedThemeData),
+                                ),
+                              ),
                             )
                           : sortedMovies.isEmpty
                               ? Center(
@@ -1506,8 +1507,8 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                                     child: Text(
                                       "No report data found.",
                                       style: TextStyle(
-                                        color: selectedThemeData.primaryColor
-                                            .withValues(alpha: 0.7),
+                                        color: analyticsSecondaryText(
+                                            selectedThemeData),
                                       ),
                                     ),
                                   ),
@@ -1526,7 +1527,7 @@ class _AnalyticsPageState extends State<AnalyticsPage> {
                       "Net Revenue: ${_formatNumber(totalNetRevenue)}",
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
-                        color: selectedThemeData.primaryColor,
+                        color: analyticsAccentText(selectedThemeData),
                       ),
                     ),
                   ),
