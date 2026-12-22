@@ -202,8 +202,8 @@ void main() {
       final service = MovieRevenueAnalyticsService(
           get: (url) async => AnalyticsHttpResult(200, _contentPage([])));
       await pumpSection(tester, service);
-      expect(find.textContaining('location-wise revenue API'), findsOneWidget);
-      expect(find.textContaining('age-wise revenue API'), findsOneWidget);
+      expect(find.text('Location-wise revenue is currently unavailable.'), findsOneWidget);
+      expect(find.text('Age-wise revenue is currently unavailable.'), findsOneWidget);
     });
   });
 }

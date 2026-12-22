@@ -218,10 +218,7 @@ class _MovieRevenueAnalyticsSectionState
           _pendingApiPanel(
             theme,
             icon: Icons.public,
-            message:
-                'Country, state, district and city revenue for a movie needs a '
-                'Production House location-wise revenue API. It is not available '
-                'yet, so no data is shown.',
+            message: 'Location-wise revenue is currently unavailable.',
           ),
           const SizedBox(height: 20),
           _sectionTitle(theme, 'Age-wise Revenue'),
@@ -229,9 +226,7 @@ class _MovieRevenueAnalyticsSectionState
           _pendingApiPanel(
             theme,
             icon: Icons.groups_outlined,
-            message:
-                'Revenue by age group for a movie needs a Production House '
-                'age-wise revenue API. It is not available yet, so no data is shown.',
+            message: 'Age-wise revenue is currently unavailable.',
           ),
         ],
       ),

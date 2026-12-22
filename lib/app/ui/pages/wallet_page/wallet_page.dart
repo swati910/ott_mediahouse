@@ -167,7 +167,7 @@ class _WalletPageState extends State<WalletPage> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Only completed amounts already credited by the backend are shown.',
+              'Only completed, credited earnings are shown.',
               style: TextStyle(color: theme.canvasColor.withValues(alpha: .65)),
             ),
             const SizedBox(height: 20),

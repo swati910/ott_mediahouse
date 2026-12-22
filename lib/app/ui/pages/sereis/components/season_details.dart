@@ -23,12 +23,16 @@ class SeasonDetailPage extends StatefulWidget {
   final int seriesId;
   final SeasonBundle seasonBundle;
   final String seriesLanguage;
+  final VoidCallback? onViewSeasonBuyers;
+  final ValueChanged<int>? onViewEpisodeBuyers;
 
   const SeasonDetailPage({
     super.key,
     required this.seriesId,
     required this.seasonBundle,
     required this.seriesLanguage,
+    this.onViewSeasonBuyers,
+    this.onViewEpisodeBuyers,
   });
 
   @override
@@ -260,6 +264,28 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
                   ),
                 ),
               ),
+              if (widget.onViewSeasonBuyers != null) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('seasonDetailViewBuyers'),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      widget.onViewSeasonBuyers!();
+                    },
+                    icon: const Icon(Icons.people_outline_rounded, size: 18),
+                    label: const Text("View Buyers"),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: theme.primaryColor,
+                      side: BorderSide(color: theme.primaryColor),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -475,6 +501,19 @@ class _SeasonDetailPageState extends State<SeasonDetailPage> {
                       spacing: 2,
                       runSpacing: 2,
                       children: [
+                        if (widget.onViewEpisodeBuyers != null && ep.id != null)
+                          IconButton(
+                            key: Key('seasonEpisodeViewBuyers-${ep.id}'),
+                            tooltip: "View Buyers",
+                            icon: Icon(
+                              Icons.people_outline_rounded,
+                              color: theme.primaryColor,
+                            ),
+                            onPressed: () {
+                              Navigator.pop(context);
+                              widget.onViewEpisodeBuyers!(ep.id!);
+                            },
+                          ),
                         IconButton(
                           tooltip: "View Episode",
                           icon: Icon(

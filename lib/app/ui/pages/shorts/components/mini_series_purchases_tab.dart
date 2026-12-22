@@ -44,9 +44,31 @@ class _MiniSeriesPurchasesTabState extends State<MiniSeriesPurchasesTab>
   @override
   void initState() {
     super.initState();
-    final firstId = _episodeIdOf(widget.parts.isEmpty ? null : widget.parts.first);
+    final firstId = _firstValidEpisodeId(widget.parts);
     _selectedEpisodeId = firstId;
     if (firstId != null) _load(0);
+  }
+
+  @override
+  void didUpdateWidget(covariant MiniSeriesPurchasesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_selectedEpisodeId == null) {
+      final firstId = _firstValidEpisodeId(widget.parts);
+      if (firstId != null) {
+        _selectedEpisodeId = firstId;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _load(0);
+        });
+      }
+    }
+  }
+
+  int? _firstValidEpisodeId(List<ShortPartModel> parts) {
+    for (final p in parts) {
+      final id = _episodeIdOf(p);
+      if (id != null) return id;
+    }
+    return null;
   }
 
   @override
@@ -126,11 +148,6 @@ class _MiniSeriesPurchasesTabState extends State<MiniSeriesPurchasesTab>
                     fontWeight: FontWeight.w700,
                     color: msTextPrimary(theme),
                   ),
-                ),
-                const SizedBox(height: 10),
-                const MsInfoBanner(
-                  message:
-                      'Showing individual paid episode transactions from the analytics API. Full-series and gift orders are available in the Buyers (View Details) and Gifts tabs; a single series-wide transactions endpoint is not yet exposed by the backend.',
                 ),
                 const SizedBox(height: 12),
                 Wrap(

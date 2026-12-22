@@ -76,8 +76,7 @@ class _AudienceAnalyticsTabState extends State<AudienceAnalyticsTab> {
                       Text(
                         provider.isAudienceAnalyticsApiAvailable
                             ? 'No audience demographic analytics recorded yet for this content.'
-                            : 'Location-wise and age-wise analytics will appear here once the '
-                                'Production House analytics API is available.',
+                            : 'Audience demographic analytics are currently unavailable.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 14,

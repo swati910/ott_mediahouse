@@ -1,7 +1,7 @@
 class ApiConstant {
-  // static const String baseUrl = "https://filmytell.com/ott/";
-  static const String baseUrl =
-      "http://ec2-13-201-27-141.ap-south-1.compute.amazonaws.com:8080/ott/";
+  static const String baseUrl = "https://filmytell.com/ott/";
+  // static const String baseUrl =
+  //     "http://ec2-13-201-27-141.ap-south-1.compute.amazonaws.com:8080/ott/";
   static const String signedPlaybackUrl =
       "${baseUrl}media-house/anti-piracy/playback/signed-url";
 
@@ -823,7 +823,7 @@ class ApiConstant {
   // Mini Series Media House analytics (mini-series-media-house-analytics-
   // controller). Owner-authorized: the backend scopes every call to the
   // production house in the JWT. All are GET; query parameters are added by
-  // MiniSeriesAnalyticsService.
+  // MiniSeriesDetailAnalyticsService.
   static String _miniSeriesAnalytics(int miniSeriesId) =>
       "${baseUrl}api/media-house/mini-series/$miniSeriesId";
   static String miniSeriesRevenueSummary(int miniSeriesId) =>

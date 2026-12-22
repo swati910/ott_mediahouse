@@ -132,11 +132,8 @@ class _MiniSeriesSettlementsTabState extends State<MiniSeriesSettlementsTab>
                 else if (d == null || d.rows.isEmpty)
                   MsEmptyState(
                     icon: Icons.account_balance_outlined,
-                    title: 'No settlement records tagged to this Mini Series',
-                    subtitle: d?.hasLegacyAttributionGap == true
-                        ? d?.attributionGapNote ??
-                            'Legacy settlement rows are not content-tagged; no historical figures are invented.'
-                        : 'Settled payout batches attributed to this Mini Series will appear here.',
+                    title: 'No settlement records available',
+                    subtitle: 'Settled payout batches for this series will appear here.',
                   )
                 else
                   LayoutBuilder(builder: (context, constraints) {

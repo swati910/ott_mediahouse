@@ -130,10 +130,7 @@ class _PurchaseGiftActivityTabState extends State<PurchaseGiftActivityTab> {
             theme: theme,
             icon: Icons.lock_clock_outlined,
             message:
-                'Purchase and gift records will appear here once the backend '
-                'provides Production House access to these reports. They are '
-                'currently available to administrators only, so no records are '
-                'loaded.',
+                'Purchase and gift activity reports are currently unavailable.',
           ),
           const SizedBox(height: 14),
         ],
@@ -557,8 +554,7 @@ class _ReportViewState<T> extends State<_ReportView<T>> {
       return _InfoPanel(
         theme: theme,
         icon: Icons.lock_outline,
-        message: 'This report needs a Production House-authorized API from the '
-            'backend. No records are loaded until it is available.',
+        message: 'This report is currently unavailable.',
       );
     }
     return Column(

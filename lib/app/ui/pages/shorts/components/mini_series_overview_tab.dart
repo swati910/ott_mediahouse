@@ -156,36 +156,24 @@ class MiniSeriesOverviewTab extends StatelessWidget {
         value: formatMiniSeriesInr(summary?.productionHouseEarnings),
         icon: Icons.account_balance_wallet_outlined,
         highlighted: true,
-        subtitle: summary?.productionHouseEarnings == null
-            ? 'Not returned by API'
-            : null,
       ),
       MsSummaryCard(
         key: const Key('kpiCustomerPayments'),
         label: 'Customer Payments',
         value: formatMiniSeriesInr(summary?.customerPayments),
         icon: Icons.payments_outlined,
-        subtitle: summary?.customerPayments == null
-            ? 'Not returned by API'
-            : null,
       ),
       MsSummaryCard(
         key: const Key('kpiTransactions'),
         label: 'Transactions',
         value: formatMiniSeriesInt(summary?.transactionsCount),
         icon: Icons.swap_horiz_rounded,
-        subtitle: summary?.transactionsCount == null
-            ? 'Not returned by API'
-            : null,
       ),
       MsSummaryCard(
         key: const Key('kpiUniqueBuyers'),
         label: 'Unique Buyers',
         value: formatMiniSeriesInt(summary?.uniqueBuyers),
         icon: Icons.people_outline_rounded,
-        subtitle: summary?.uniqueBuyers == null
-            ? 'Not returned by API'
-            : null,
       ),
     ];
 
@@ -932,8 +920,7 @@ class _PurchaseBreakdownCard extends StatelessWidget {
       return const MsEmptyState(
         icon: Icons.pie_chart_outline_rounded,
         title: 'Breakdown unavailable',
-        subtitle:
-            'The backend response did not include separate full-series, single-episode, and gift order counts.',
+        subtitle: 'Purchase breakdown is currently unavailable.',
       );
     }
 

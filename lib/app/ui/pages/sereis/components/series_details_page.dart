@@ -20,17 +20,21 @@ import '../../movie details page/component/movieRevenueGraph.dart';
 import '../../movie details page/component/actionButtonWidget.dart';
 import 'create_season_page.dart';
 import 'edit_episode_dialog.dart';
+import '../../../../core/analytics/series_buyers_service.dart';
 import '../../../../core/content/content_type.dart';
 import '../../../widget/content_details_kit.dart';
+import 'series_buyers_section.dart';
 
 class SeriesDetailsPage extends StatefulWidget {
   final int seriesId;
   final Content content;
+  final SeriesBuyersService? buyersService;
 
   const SeriesDetailsPage({
     super.key,
     required this.seriesId,
     required this.content,
+    this.buyersService,
   });
 
   @override
@@ -42,6 +46,19 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
   int _posterIndex = 0;
   bool _showFullDescription = false;
   final PageController _posterController = PageController();
+  final SeriesBuyersController _buyersController = SeriesBuyersController();
+  final GlobalKey _buyersSectionKey = GlobalKey();
+
+  void _scrollToBuyers() {
+    final ctx = _buyersSectionKey.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   String get _seriesLanguage {
     final languageList = widget.content.languageList ?? const [];
@@ -65,6 +82,7 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
   @override
   void dispose() {
     _posterController.dispose();
+    _buyersController.dispose();
     super.dispose();
   }
 
@@ -189,6 +207,17 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                         _seasonSection(theme, seasons),
                         const SizedBox(height: 18),
                         _episodeSection(theme, currentSeason),
+                        const SizedBox(height: 18),
+                        KeyedSubtree(
+                          key: _buyersSectionKey,
+                          child: SeriesBuyersSection(
+                            seriesId: widget.seriesId,
+                            contentId: widget.content.id,
+                            seasons: seasons,
+                            controller: _buyersController,
+                            service: widget.buyersService,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -955,36 +984,68 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                 ),
               ),
 
-              /// RIGHT BUTTON (compact)
-              SizedBox(
-                height: 30,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                    backgroundColor: theme.primaryColor,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
+              /// RIGHT BUTTONS (View Buyers + View)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (bundle.season.id != null)
+                    IconButton(
+                      key: Key('seasonViewBuyers-${bundle.season.id}'),
+                      tooltip: 'View Buyers',
+                      icon: Icon(Icons.people_outline_rounded,
+                          size: 19, color: theme.primaryColor),
+                      onPressed: () {
+                        _buyersController.openSeasonBuyers(bundle.season.id!);
+                        _scrollToBuyers();
+                      },
                     ),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => SeasonDetailPage(
-                          seriesId: widget.seriesId,
-                          seasonBundle: bundle,
-                          seriesLanguage: _seriesLanguage,
+                  SizedBox(
+                    height: 30,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 0),
+                        backgroundColor: theme.primaryColor,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(6),
                         ),
                       ),
-                    );
-                  },
-                  child: const Text(
-                    "View",
-                    style: TextStyle(fontSize: 12),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => SeasonDetailPage(
+                              seriesId: widget.seriesId,
+                              seasonBundle: bundle,
+                              seriesLanguage: _seriesLanguage,
+                              onViewSeasonBuyers: bundle.season.id == null
+                                  ? null
+                                  : () {
+                                      _buyersController.openSeasonBuyers(
+                                          bundle.season.id!);
+                                      _scrollToBuyers();
+                                    },
+                              onViewEpisodeBuyers: bundle.season.id == null
+                                  ? null
+                                  : (episodeId) {
+                                      _buyersController.openEpisodeBuyers(
+                                        seasonId: bundle.season.id!,
+                                        episodeId: episodeId,
+                                      );
+                                      _scrollToBuyers();
+                                    },
+                            ),
+                          ),
+                        );
+                      },
+                      child: const Text(
+                        "View",
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
@@ -1271,10 +1332,27 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
 
   Widget _episodeActions(ThemeData theme, Episode ep) {
     final hasVideo = (ep.videoUrl ?? '').trim().isNotEmpty;
+    final seasonId = _resolveSeasonId(ep);
     return Wrap(
       spacing: 2,
       runSpacing: 2,
       children: [
+        if (ep.id != null && seasonId != null)
+          IconButton(
+            key: Key('episodeViewBuyers-${ep.id}'),
+            tooltip: "View Buyers",
+            icon: Icon(
+              Icons.people_outline_rounded,
+              color: theme.primaryColor,
+            ),
+            onPressed: () {
+              _buyersController.openEpisodeBuyers(
+                seasonId: seasonId,
+                episodeId: ep.id!,
+              );
+              _scrollToBuyers();
+            },
+          ),
         IconButton(
           tooltip: "View Episode",
           icon: Icon(

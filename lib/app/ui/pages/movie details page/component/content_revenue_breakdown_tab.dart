@@ -205,7 +205,7 @@ class _ContentRevenueBreakdownTabState
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Text(
-                              'Live Backend Dynamic Audit',
+                              'Revenue Breakdown Summary',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,

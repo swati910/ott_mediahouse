@@ -33,9 +33,9 @@ class MiniSeriesAnalyticsSection extends StatefulWidget {
 
   static const notAvailable = 'Not available';
   static const purchasesUnavailableTip =
-      'The backend does not provide a Mini Series purchase count yet.';
+      'Mini Series purchase count is currently unavailable.';
   static const metricUnavailableTip =
-      'The backend does not provide this Mini Series value yet.';
+      'This Mini Series metric is currently unavailable.';
 
   @override
   State<MiniSeriesAnalyticsSection> createState() =>

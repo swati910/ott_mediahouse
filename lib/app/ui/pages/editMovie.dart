@@ -105,7 +105,7 @@ class _EditVideoMovieState extends State<EditVideoMovie> {
         provider.setValu(content);
       } else {
         _hasError = true;
-        _errorMessage = 'Unable to fetch complete movie details from backend.';
+        _errorMessage = 'Unable to load complete movie details. Please try again.';
       }
       await provider.fetchCastByContentId(widget.movie.id!);
 

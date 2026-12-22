@@ -110,7 +110,6 @@ class _MiniSeriesBuyersTabState extends State<MiniSeriesBuyersTab>
     super.build(context);
     final theme = Theme.of(context);
     final items = _filteredItems();
-    final hasClientFilter = _typeFilter != 'ALL' || _episodeFilter != null;
 
     return Container(
       decoration: msCardDecoration(theme),
@@ -196,13 +195,6 @@ class _MiniSeriesBuyersTabState extends State<MiniSeriesBuyersTab>
                       ),
                   ],
                 ),
-                if (hasClientFilter) ...[
-                  const SizedBox(height: 10),
-                  const MsInfoBanner(
-                    message:
-                        'Purchase type and episode filters apply to the currently loaded page because the buyers API supports keyword and date filters only.',
-                  ),
-                ],
               ],
             ),
           ),
